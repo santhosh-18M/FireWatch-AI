@@ -348,35 +348,118 @@ export function analyzeHotspot(
     }
 
 
+    /*
+     * Build required analysis parameters first.
+     *
+     * Historical FIRMS rows may legitimately have null /
+     * unavailable application-derived values such as
+     * nearbyHotspots. Never serialize undefined/null as the
+     * literal strings "undefined" or "null", because FastAPI
+     * will correctly reject those for numeric query fields.
+     */
     const params =
-        new URLSearchParams({
-            lat: String(
-                hotspot.lat
-            ),
+        new URLSearchParams();
 
-            lng: String(
-                hotspot.lng
-            ),
+    params.set(
+        "hotspot_id",
+        hotspot.id,
+    );
 
-            brightness: String(
-                hotspot.brightness
-            ),
+    params.set(
+        "lat",
+        String(hotspot.lat),
+    );
 
-            frp: String(
-                hotspot.frp
-            ),
+    params.set(
+        "lng",
+        String(hotspot.lng),
+    );
 
-            confidence: String(
-                hotspot.confidence
-            ),
+    params.set(
+        "brightness",
+        String(hotspot.brightness),
+    );
 
-            nearby: String(
-                hotspot.nearbyHotspots
-            ),
+    params.set(
+        "frp",
+        String(hotspot.frp),
+    );
 
-            reference_date:
-                hotspot.acquiredAt,
-        });
+    params.set(
+        "confidence",
+        String(hotspot.confidence),
+    );
+
+    params.set(
+        "reference_date",
+        hotspot.acquiredAt,
+    );
+
+
+    const appendFiniteNumber = (
+        name: string,
+        value: unknown,
+    ) => {
+
+        if (
+            value === null ||
+            value === undefined ||
+            value === ""
+        ) {
+            return;
+        }
+
+        const parsed =
+            Number(value);
+
+        if (
+            Number.isFinite(
+                parsed
+            )
+        ) {
+
+            params.set(
+                name,
+                String(parsed),
+            );
+
+        }
+
+    };
+
+
+    appendFiniteNumber(
+        "scan",
+        hotspot.scan,
+    );
+
+    appendFiniteNumber(
+        "track",
+        hotspot.track,
+    );
+
+    appendFiniteNumber(
+        "nearby",
+        hotspot.nearbyHotspots,
+    );
+
+
+    if (
+        hotspot.rawConfidence !== null &&
+        hotspot.rawConfidence !== undefined &&
+        String(
+            hotspot.rawConfidence
+        ).trim() !== ""
+    ) {
+
+        params.set(
+            "raw_confidence",
+            String(
+                hotspot.rawConfidence
+            ),
+        );
+
+    }
 
 
     const promise =

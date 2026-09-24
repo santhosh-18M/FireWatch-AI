@@ -6,6 +6,10 @@ from fastapi import (
     Query,
 )
 
+from services.live_ml_service import (
+    classify_live_hotspot,
+)
+
 from services.geocoding_service import (
     reverse_geocode,
 )
@@ -121,10 +125,10 @@ def empty_osm_context(
         "nearestForestKm": None,
         "nearestAgricultureKm": None,
 
-        # V3-compatible natural context
+        # Natural context
         "nearestNaturalKm": None,
 
-        # V3 deployment model context
+        # Existing deployment compatibility
         "industrialWithin1_5Km": False,
         "naturalWithin1_5Km": False,
 
@@ -201,6 +205,19 @@ def unavailable_persistence(
 @router.get("/")
 async def analyze(
 
+    # ------------------------------------------------------
+    # HOTSPOT ID
+    # ------------------------------------------------------
+
+    hotspot_id: str = Query(
+        ...,
+        description="Unique NASA FIRMS hotspot ID",
+    ),
+
+    # ------------------------------------------------------
+    # LOCATION
+    # ------------------------------------------------------
+
     lat: float = Query(
         ...,
         ge=-90,
@@ -212,6 +229,10 @@ async def analyze(
         ge=-180,
         le=180,
     ),
+
+    # ------------------------------------------------------
+    # FIRMS THERMAL FEATURES
+    # ------------------------------------------------------
 
     brightness: float | None = Query(
         None,
@@ -233,10 +254,34 @@ async def analyze(
         ge=0,
         le=100,
         description=(
-            "Current normalized FIRMS "
-            "confidence value"
+            "Normalized FIRMS confidence value "
+            "used by the heuristic risk system"
         ),
     ),
+
+    scan: float | None = Query(
+        None,
+        ge=0,
+        description="NASA FIRMS scan value",
+    ),
+
+    track: float | None = Query(
+        None,
+        ge=0,
+        description="NASA FIRMS track value",
+    ),
+
+    raw_confidence: str | None = Query(
+        None,
+        description=(
+            "Raw NASA FIRMS confidence code: "
+            "l, n or h"
+        ),
+    ),
+
+    # ------------------------------------------------------
+    # EXISTING RISK FEATURES
+    # ------------------------------------------------------
 
     nearby: int = Query(
         0,
@@ -253,15 +298,19 @@ async def analyze(
         description=(
             "Optional real vegetation value. "
             "Leave empty until Sentinel "
-            "analysis is integrated."
+            "analysis is available."
         ),
     ),
+
+    # ------------------------------------------------------
+    # ACQUISITION TIME
+    # ------------------------------------------------------
 
     reference_date: str | None = Query(
         None,
         description=(
-            "FIRMS hotspot acquisition date. "
-            "Use YYYY-MM-DD or acquiredAt ISO timestamp."
+            "FIRMS hotspot acquisition timestamp. "
+            "Use acquiredAt ISO timestamp."
         ),
     ),
 ):
@@ -272,18 +321,26 @@ async def analyze(
     Combines:
 
     1. Reverse geocoding
-    2. OpenStreetMap context
-    3. Historical NASA FIRMS persistence
+    2. OpenStreetMap UI/context lookup
+    3. Historical NASA FIRMS persistence analysis
     4. Heuristic FIRMS risk assessment
+    5. Frozen 26-feature ML source classification
+    6. Frozen-model causal temporal classification
 
-    XGBoost classification is intentionally
-    handled separately by /prediction/classify.
+    IMPORTANT:
+
+    The heuristic risk score and the ML source
+    classification are separate outputs.
+
+    The ML classifier uses its own frozen local
+    OSM feature dataset and causal historical
+    FIRMS features.
     """
 
     try:
 
         # ==================================================
-        # 1. RUN EXTERNAL LOOKUPS IN PARALLEL
+        # 1. RUN EXISTING LOOKUPS IN PARALLEL
         # ==================================================
 
         (
@@ -331,7 +388,7 @@ async def analyze(
 
 
         # ==================================================
-        # 3. OSM CONTEXT
+        # 3. OSM UI / CONTEXT LOOKUP
         # ==================================================
 
         if isinstance(
@@ -355,7 +412,7 @@ async def analyze(
 
 
         # ==================================================
-        # 4. PERSISTENCE
+        # 4. EXISTING HISTORICAL PERSISTENCE ANALYSIS
         # ==================================================
 
         if isinstance(
@@ -383,11 +440,10 @@ async def analyze(
         #
         # IMPORTANT:
         #
-        # This remains completely separate from
-        # the XGBoost classification model.
+        # This is NOT the ML classifier.
         #
-        # Persistence is not manually added to
-        # this score.
+        # Risk score remains an independent
+        # operational severity indicator.
         # ==================================================
 
         risk = score_fire(
@@ -418,25 +474,48 @@ async def analyze(
 
 
         # ==================================================
-        # 7. CLASSIFICATION PLACEHOLDER
+        # 7. FROZEN ML SOURCE CLASSIFICATION
         # ==================================================
         #
-        # We still do not generate an ML result here.
+        # Production model:
         #
-        # /prediction/classify will become the
-        # authoritative model endpoint.
+        # FIRMS thermal/time features
+        # + causal historical FIRMS features
+        # + frozen local OSM context
+        #
+        # Exactly 26 frozen predictors.
+        #
+        # The normalized display confidence above is NOT
+        # used as the ML confidence code.
+        #
+        # raw_confidence (l/n/h) is supplied to the model.
         # ==================================================
 
-        classification = {
-            "label": None,
+        live_hotspot = {
+            "id": hotspot_id,
 
-            "confidence": None,
+            "lat": lat,
+            "lng": lng,
 
-            "modelStatus": (
-                "Use /prediction/classify "
-                "for AI classification"
-            ),
+            "brightness": brightness,
+            "frp": frp,
+
+            "scan": scan,
+            "track": track,
+
+            "rawConfidence":
+                raw_confidence,
+
+            "acquiredAt":
+                reference_date,
         }
+
+
+        classification = (
+            classify_live_hotspot(
+                live_hotspot
+            )
+        )
 
 
         # ==================================================
@@ -446,16 +525,21 @@ async def analyze(
         return {
 
             # ------------------------------------------------
-            # Coordinates
+            # HOTSPOT
             # ------------------------------------------------
 
-            "lat": lat,
+            "hotspotId":
+                hotspot_id,
 
-            "lng": lng,
+            "lat":
+                lat,
+
+            "lng":
+                lng,
 
 
             # ------------------------------------------------
-            # Location
+            # LOCATION
             # ------------------------------------------------
 
             "location": {
@@ -494,6 +578,11 @@ async def analyze(
 
             # ------------------------------------------------
             # OSM CONTEXT
+            #
+            # This is the existing UI/Overpass context.
+            #
+            # Frozen-model OSM distances are available
+            # separately inside classification.osmContext.
             # ------------------------------------------------
 
             "landType":
@@ -518,6 +607,15 @@ async def analyze(
                 "confidence":
                     confidence,
 
+                "scan":
+                    scan,
+
+                "track":
+                    track,
+
+                "rawConfidence":
+                    raw_confidence,
+
                 "nearbyHotspots":
                     nearby,
 
@@ -527,7 +625,7 @@ async def analyze(
 
 
             # ------------------------------------------------
-            # HISTORICAL FIRMS
+            # EXISTING HISTORICAL FIRMS ANALYSIS
             # ------------------------------------------------
 
             "persistence":
@@ -546,7 +644,7 @@ async def analyze(
 
 
             # ------------------------------------------------
-            # AI PLACEHOLDER
+            # FROZEN AI CLASSIFICATION
             # ------------------------------------------------
 
             "classification":
@@ -554,14 +652,19 @@ async def analyze(
 
 
             # ------------------------------------------------
-            # LEGACY FRONTEND COMPATIBILITY
+            # FRONTEND COMPATIBILITY
             # ------------------------------------------------
 
             "fireType":
-                "Unclassified thermal source",
+                classification.get(
+                    "label",
+                    "Other / Uncertain Thermal Anomaly",
+                ),
 
             "modelStatus":
-                "Classification endpoint not called",
+                (
+                    "Frozen production classifier active"
+                ),
         }
 
 

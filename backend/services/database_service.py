@@ -19,8 +19,11 @@ DATA_DIR.mkdir(
 )
 
 DB_PATH = DATA_DIR / "firewatch.db"
+# =========================================================
+# FIREWATCH ML MODEL VERSION
+# =========================================================
 
-
+MODEL_VERSION = "source_classifier_v1_final"
 # =========================================================
 # CONNECTION
 # =========================================================
@@ -247,7 +250,91 @@ def init_database():
 
         except sqlite3.OperationalError:
             pass
+        # =====================================================
+        # FIREWATCH ML SOURCE CLASSIFICATIONS
+        # =====================================================
 
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS source_classifications (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+                observation_id INTEGER NOT NULL,
+                hotspot_id TEXT NOT NULL,
+                model_version TEXT NOT NULL,
+
+                source_class TEXT,
+
+                industrial_probability REAL,
+                natural_probability REAL,
+                other_probability REAL,
+
+                temporal_status TEXT,
+                thermal_change_status TEXT,
+
+                feature_completeness INTEGER,
+
+                classification_status TEXT NOT NULL
+                    DEFAULT 'pending',
+
+                error_message TEXT,
+
+                classified_at TEXT
+                    DEFAULT CURRENT_TIMESTAMP,
+
+                FOREIGN KEY (observation_id)
+                    REFERENCES firms_observations(id)
+                    ON DELETE CASCADE,
+
+                UNIQUE(observation_id, model_version)
+            )
+            """
+        )
+
+        connection.execute(
+            """
+            CREATE INDEX IF NOT EXISTS
+            idx_source_classifications_hotspot
+            ON source_classifications(hotspot_id)
+            """
+        )
+
+        connection.execute(
+            """
+            CREATE INDEX IF NOT EXISTS
+            idx_source_classifications_class
+            ON source_classifications(source_class)
+            """
+        )
+
+        connection.execute(
+            """
+            CREATE INDEX IF NOT EXISTS
+            idx_source_classifications_status
+            ON source_classifications(classification_status)
+            """
+        )
+
+        connection.execute(
+            """
+            CREATE INDEX IF NOT EXISTS
+            idx_source_classifications_model
+            ON source_classifications(model_version)
+            """
+        )
+
+        # =====================================================
+        # SYSTEM METADATA
+        # =====================================================
+
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS system_metadata (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            )
+            """
+        )
 
         connection.commit()
 
@@ -1376,7 +1463,6 @@ def get_hotspots_in_bbox(
             "min_lng cannot be greater than max_lng"
         )
 
-
     limit = min(
         max(
             int(limit),
@@ -1385,7 +1471,6 @@ def get_hotspots_in_bbox(
         5000,
     )
 
-
     with get_connection() as connection:
 
         try:
@@ -1393,6 +1478,8 @@ def get_hotspots_in_bbox(
             rows = connection.execute(
                 """
                 SELECT
+
+                    f.id AS observation_id,
 
                     f.hotspot_id,
                     f.source_product,
@@ -1427,12 +1514,49 @@ def get_hotspots_in_bbox(
                     f.fire_type,
 
                     f.first_seen_at,
-                    f.last_seen_at
+                    f.last_seen_at,
+
+                    c.model_version
+                        AS ml_model_version,
+
+                    c.source_class
+                        AS ml_source_class,
+
+                    c.industrial_probability
+                        AS ml_industrial_probability,
+
+                    c.natural_probability
+                        AS ml_natural_probability,
+
+                    c.other_probability
+                        AS ml_other_probability,
+
+                    c.temporal_status
+                        AS ml_temporal_status,
+
+                    c.thermal_change_status
+                        AS ml_thermal_change_status,
+
+                    c.feature_completeness
+                        AS ml_feature_completeness,
+
+                    c.classification_status
+                        AS ml_classification_status,
+
+                    c.error_message
+                        AS ml_error_message,
+
+                    c.classified_at
+                        AS ml_classified_at
 
                 FROM firms_observations AS f
 
                 INNER JOIN firms_observations_rtree AS r
                     ON f.id = r.id
+
+                LEFT JOIN source_classifications AS c
+                    ON c.observation_id = f.id
+                    AND c.model_version = ?
 
                 WHERE
                     r.max_lat >= ?
@@ -1445,8 +1569,8 @@ def get_hotspots_in_bbox(
 
                 LIMIT ?
                 """,
-
                 (
+                    MODEL_VERSION,
                     min_lat,
                     max_lat,
                     min_lng,
@@ -1454,32 +1578,108 @@ def get_hotspots_in_bbox(
                     limit,
                 ),
             ).fetchall()
-
 
             spatial_method = (
                 "SQLite RTree"
             )
 
-
         except sqlite3.OperationalError:
+
+            # -------------------------------------------------
+            # FALLBACK IF RTREE IS UNAVAILABLE
+            # -------------------------------------------------
 
             rows = connection.execute(
                 """
-                SELECT *
+                SELECT
 
-                FROM firms_observations
+                    f.id AS observation_id,
+
+                    f.hotspot_id,
+                    f.source_product,
+                    f.satellite,
+
+                    f.latitude,
+                    f.longitude,
+
+                    f.brightness,
+                    f.bright_ti5,
+
+                    f.frp,
+
+                    f.confidence,
+                    f.raw_confidence,
+
+                    f.scan,
+                    f.track,
+
+                    f.instrument,
+                    f.daynight,
+                    f.version,
+
+                    f.nearby_hotspots,
+
+                    f.risk_score,
+                    f.risk_level,
+
+                    f.acquired_at,
+
+                    f.land_type,
+                    f.fire_type,
+
+                    f.first_seen_at,
+                    f.last_seen_at,
+
+                    c.model_version
+                        AS ml_model_version,
+
+                    c.source_class
+                        AS ml_source_class,
+
+                    c.industrial_probability
+                        AS ml_industrial_probability,
+
+                    c.natural_probability
+                        AS ml_natural_probability,
+
+                    c.other_probability
+                        AS ml_other_probability,
+
+                    c.temporal_status
+                        AS ml_temporal_status,
+
+                    c.thermal_change_status
+                        AS ml_thermal_change_status,
+
+                    c.feature_completeness
+                        AS ml_feature_completeness,
+
+                    c.classification_status
+                        AS ml_classification_status,
+
+                    c.error_message
+                        AS ml_error_message,
+
+                    c.classified_at
+                        AS ml_classified_at
+
+                FROM firms_observations AS f
+
+                LEFT JOIN source_classifications AS c
+                    ON c.observation_id = f.id
+                    AND c.model_version = ?
 
                 WHERE
-                    latitude BETWEEN ? AND ?
-                    AND longitude BETWEEN ? AND ?
+                    f.latitude BETWEEN ? AND ?
+                    AND f.longitude BETWEEN ? AND ?
 
                 ORDER BY
-                    acquired_at DESC
+                    f.acquired_at DESC
 
                 LIMIT ?
                 """,
-
                 (
+                    MODEL_VERSION,
                     min_lat,
                     max_lat,
                     min_lng,
@@ -1488,96 +1688,358 @@ def get_hotspots_in_bbox(
                 ),
             ).fetchall()
 
-
             spatial_method = (
                 "Latitude/longitude fallback"
             )
 
-
     hotspots = []
 
-
     for row in rows:
+
+        # =====================================================
+        # STORED ML CLASSIFICATION
+        # =====================================================
+
+        classification = None
+
+        if (
+            row["ml_classification_status"]
+            == "success"
+        ):
+
+            probabilities = {
+
+                "industrialFireCandidate":
+                    row[
+                        "ml_industrial_probability"
+                    ],
+
+                "naturalVegetationFire":
+                    row[
+                        "ml_natural_probability"
+                    ],
+
+                "otherUncertain":
+                    row[
+                        "ml_other_probability"
+                    ],
+            }
+
+            probability_values = [
+                float(value)
+                for value
+                in probabilities.values()
+                if value is not None
+            ]
+
+            confidence = (
+                max(probability_values)
+                if probability_values
+                else None
+            )
+
+            source_class = (
+                row[
+                    "ml_source_class"
+                ]
+            )
+
+            display_labels = {
+
+                "industrial_fire_candidate":
+                    "Industrial Fire Candidate",
+
+                "natural_vegetation_fire":
+                    "Natural / Vegetation Fire Candidate",
+
+                "other_uncertain":
+                    "Other / Uncertain Thermal Anomaly",
+            }
+
+            classification = {
+
+                "sourceClass":
+                    source_class,
+
+                "label":
+                    display_labels.get(
+                        source_class,
+                        source_class,
+                    ),
+
+                "confidence":
+                    confidence,
+
+                "confidencePercent":
+                    (
+                        round(
+                            confidence * 100.0,
+                            2,
+                        )
+                        if confidence is not None
+                        else None
+                    ),
+
+                "probabilities":
+                    probabilities,
+
+                "temporalStatus":
+                    row[
+                        "ml_temporal_status"
+                    ],
+
+                "thermalChangeStatus":
+                    row[
+                        "ml_thermal_change_status"
+                    ],
+
+                "featureCompleteness":
+                    row[
+                        "ml_feature_completeness"
+                    ],
+
+                "classificationStatus":
+                    row[
+                        "ml_classification_status"
+                    ],
+
+                "modelVersion":
+                    row[
+                        "ml_model_version"
+                    ],
+
+                "classifiedAt":
+                    row[
+                        "ml_classified_at"
+                    ],
+            }
+
+        elif (
+            row["ml_classification_status"]
+            == "failed"
+        ):
+
+            classification = {
+
+                "sourceClass":
+                    None,
+
+                "label":
+                    None,
+
+                "confidence":
+                    None,
+
+                "confidencePercent":
+                    None,
+
+                "probabilities":
+                    None,
+
+                "temporalStatus":
+                    None,
+
+                "thermalChangeStatus":
+                    None,
+
+                "featureCompleteness":
+                    None,
+
+                "classificationStatus":
+                    "failed",
+
+                "modelVersion":
+                    row[
+                        "ml_model_version"
+                    ],
+
+                "classifiedAt":
+                    row[
+                        "ml_classified_at"
+                    ],
+
+                "error":
+                    row[
+                        "ml_error_message"
+                    ],
+            }
+
+        # =====================================================
+        # GIS HOTSPOT
+        # =====================================================
 
         hotspots.append(
             {
 
+                "observationId":
+                    row[
+                        "observation_id"
+                    ],
+
                 "id":
-                    row["hotspot_id"],
+                    row[
+                        "hotspot_id"
+                    ],
 
                 "sourceProduct":
-                    row["source_product"],
+                    row[
+                        "source_product"
+                    ],
 
                 "satellite":
-                    row["satellite"],
+                    row[
+                        "satellite"
+                    ],
 
                 "lat":
-                    row["latitude"],
+                    row[
+                        "latitude"
+                    ],
 
                 "lng":
-                    row["longitude"],
+                    row[
+                        "longitude"
+                    ],
 
                 "brightness":
-                    row["brightness"],
+                    row[
+                        "brightness"
+                    ],
 
                 "brightTi5":
-                    row["bright_ti5"],
+                    row[
+                        "bright_ti5"
+                    ],
 
                 "frp":
-                    row["frp"],
+                    row[
+                        "frp"
+                    ],
 
                 "confidence":
-                    row["confidence"],
+                    row[
+                        "confidence"
+                    ],
 
                 "rawConfidence":
-                    row["raw_confidence"],
+                    row[
+                        "raw_confidence"
+                    ],
 
                 "scan":
-                    row["scan"],
+                    row[
+                        "scan"
+                    ],
 
                 "track":
-                    row["track"],
+                    row[
+                        "track"
+                    ],
 
                 "instrument":
-                    row["instrument"],
+                    row[
+                        "instrument"
+                    ],
 
                 "dayNight":
-                    row["daynight"],
+                    row[
+                        "daynight"
+                    ],
 
                 "version":
-                    row["version"],
+                    row[
+                        "version"
+                    ],
 
                 "nearbyHotspots":
-                    row["nearby_hotspots"],
+                    row[
+                        "nearby_hotspots"
+                    ],
 
                 "riskScore":
-                    row["risk_score"],
+                    row[
+                        "risk_score"
+                    ],
 
                 "riskLevel":
-                    row["risk_level"],
+                    row[
+                        "risk_level"
+                    ],
 
                 "acquiredAt":
-                    row["acquired_at"],
+                    row[
+                        "acquired_at"
+                    ],
 
                 "landType":
-                    row["land_type"],
+                    row[
+                        "land_type"
+                    ],
+
+                # ---------------------------------------------
+                # IMPORTANT:
+                # This remains the old raw/legacy field.
+                # Do not treat it as the final CatBoost output.
+                # ---------------------------------------------
 
                 "fireType":
-                    row["fire_type"],
+                    row[
+                        "fire_type"
+                    ],
 
                 "firstSeenAt":
-                    row["first_seen_at"],
+                    row[
+                        "first_seen_at"
+                    ],
 
                 "lastSeenAt":
-                    row["last_seen_at"],
+                    row[
+                        "last_seen_at"
+                    ],
+
+                # ---------------------------------------------
+                # FINAL PERSISTED FIREWATCH ML OUTPUT
+                # ---------------------------------------------
+
+                "classification":
+                    classification,
             }
         )
 
+    classified_count = sum(
+        1
+        for hotspot in hotspots
+        if (
+            hotspot.get(
+                "classification"
+            )
+            and
+            hotspot[
+                "classification"
+            ].get(
+                "classificationStatus"
+            )
+            == "success"
+        )
+    )
 
     return {
 
         "count":
             len(hotspots),
+
+        "classifiedCount":
+            classified_count,
+
+        "unclassifiedCount":
+            (
+                len(hotspots)
+                -
+                classified_count
+            ),
+
+        "modelVersion":
+            MODEL_VERSION,
 
         "limit":
             limit,
@@ -1604,6 +2066,258 @@ def get_hotspots_in_bbox(
             hotspots,
     }
 
+
+# =========================================================
+# GET STORED SOURCE CLASSIFICATION
+# =========================================================
+
+def get_source_classification(
+    hotspot_id: str,
+    model_version: str = MODEL_VERSION,
+):
+    """
+    Retrieve the persisted FireWatch source classification
+    for one exact FIRMS observation.
+
+    This function NEVER runs the ML model.
+    """
+
+    if not hotspot_id:
+        return None
+
+    with get_connection() as connection:
+
+        row = connection.execute(
+            """
+            SELECT
+
+                c.observation_id,
+                c.hotspot_id,
+                c.model_version,
+
+                c.source_class,
+
+                c.industrial_probability,
+                c.natural_probability,
+                c.other_probability,
+
+                c.temporal_status,
+                c.thermal_change_status,
+
+                c.feature_completeness,
+
+                c.classification_status,
+                c.error_message,
+
+                c.classified_at
+
+            FROM source_classifications AS c
+
+            WHERE
+                c.hotspot_id = ?
+                AND c.model_version = ?
+
+            LIMIT 1
+            """,
+            (
+                hotspot_id,
+                model_version,
+            ),
+        ).fetchone()
+
+    if row is None:
+        return None
+
+    status = (
+        row[
+            "classification_status"
+        ]
+    )
+
+    # -----------------------------------------------------
+    # FAILED / PENDING RESULT
+    # -----------------------------------------------------
+
+    if status != "success":
+
+        return {
+
+            "observationId":
+                row[
+                    "observation_id"
+                ],
+
+            "hotspotId":
+                row[
+                    "hotspot_id"
+                ],
+
+            "modelVersion":
+                row[
+                    "model_version"
+                ],
+
+            "sourceClass":
+                None,
+
+            "label":
+                None,
+
+            "confidence":
+                None,
+
+            "confidencePercent":
+                None,
+
+            "probabilities":
+                None,
+
+            "temporalStatus":
+                None,
+
+            "thermalChangeStatus":
+                None,
+
+            "featureCompleteness":
+                None,
+
+            "classificationStatus":
+                status,
+
+            "error":
+                row[
+                    "error_message"
+                ],
+
+            "classifiedAt":
+                row[
+                    "classified_at"
+                ],
+        }
+
+    # -----------------------------------------------------
+    # SUCCESSFUL RESULT
+    # -----------------------------------------------------
+
+    probabilities = {
+
+        "industrialFireCandidate":
+            row[
+                "industrial_probability"
+            ],
+
+        "naturalVegetationFire":
+            row[
+                "natural_probability"
+            ],
+
+        "otherUncertain":
+            row[
+                "other_probability"
+            ],
+    }
+
+    probability_values = [
+        float(value)
+        for value
+        in probabilities.values()
+        if value is not None
+    ]
+
+    confidence = (
+        max(probability_values)
+        if probability_values
+        else None
+    )
+
+    source_class = (
+        row[
+            "source_class"
+        ]
+    )
+
+    display_labels = {
+
+        "industrial_fire_candidate":
+            "Industrial Fire Candidate",
+
+        "natural_vegetation_fire":
+            "Natural / Vegetation Fire Candidate",
+
+        "other_uncertain":
+            "Other / Uncertain Thermal Anomaly",
+    }
+
+    return {
+
+        "observationId":
+            row[
+                "observation_id"
+            ],
+
+        "hotspotId":
+            row[
+                "hotspot_id"
+            ],
+
+        "modelVersion":
+            row[
+                "model_version"
+            ],
+
+        "sourceClass":
+            source_class,
+
+        "label":
+            display_labels.get(
+                source_class,
+                source_class,
+            ),
+
+        "confidence":
+            confidence,
+
+        "confidencePercent":
+            (
+                round(
+                    confidence * 100.0,
+                    2,
+                )
+                if confidence is not None
+                else None
+            ),
+
+        "probabilities":
+            probabilities,
+
+        "temporalStatus":
+            row[
+                "temporal_status"
+            ],
+
+        "thermalChangeStatus":
+            row[
+                "thermal_change_status"
+            ],
+
+        "featureCompleteness":
+            row[
+                "feature_completeness"
+            ],
+
+        "classificationStatus":
+            status,
+
+        "error":
+            row[
+                "error_message"
+            ],
+
+        "classifiedAt":
+            row[
+                "classified_at"
+            ],
+    }
 def get_historical_analytics():
     """
     Build analytics only from persisted FIRMS observations.
@@ -3551,4 +4265,590 @@ def get_repeated_thermal_locations(
                 "location is an industrial thermal source "
                 "or a confirmed fire."
             ),
+    }
+
+# =========================================================
+# GET ONE STORED FIRMS OBSERVATION
+# =========================================================
+
+def get_firms_observation_by_id(
+    hotspot_id: str,
+):
+    """
+    Retrieve one exact stored NASA FIRMS observation by its
+    stable FireWatch hotspot ID.
+
+    No derived or fabricated values are created here.
+    """
+
+    if not hotspot_id:
+        return None
+
+    with get_connection() as connection:
+
+        row = connection.execute(
+            """
+            SELECT
+
+                hotspot_id,
+                source_product,
+                satellite,
+
+                latitude,
+                longitude,
+
+                brightness,
+                bright_ti5,
+                frp,
+
+                confidence,
+                raw_confidence,
+
+                scan,
+                track,
+
+                instrument,
+                daynight,
+                version,
+
+                nearby_hotspots,
+
+                risk_score,
+                risk_level,
+
+                acquired_at,
+
+                land_type,
+                fire_type,
+
+                first_seen_at,
+                last_seen_at
+
+            FROM firms_observations
+
+            WHERE hotspot_id = ?
+
+            LIMIT 1
+            """,
+            (
+                hotspot_id,
+            ),
+        ).fetchone()
+
+    if row is None:
+        return None
+
+    return {
+
+        "id":
+            row["hotspot_id"],
+
+        "sourceProduct":
+            row["source_product"],
+
+        "satellite":
+            row["satellite"],
+
+        "lat":
+            row["latitude"],
+
+        "lng":
+            row["longitude"],
+
+        "brightness":
+            row["brightness"],
+
+        "brightTi5":
+            row["bright_ti5"],
+
+        "frp":
+            row["frp"],
+
+        "confidence":
+            row["confidence"],
+
+        "rawConfidence":
+            row["raw_confidence"],
+
+        "scan":
+            row["scan"],
+
+        "track":
+            row["track"],
+
+        "instrument":
+            row["instrument"],
+
+        "dayNight":
+            row["daynight"],
+
+        "version":
+            row["version"],
+
+        "nearbyHotspots":
+            row["nearby_hotspots"],
+
+        "riskScore":
+            row["risk_score"],
+
+        "riskLevel":
+            row["risk_level"],
+
+        "acquiredAt":
+            row["acquired_at"],
+
+        "landType":
+            row["land_type"],
+
+        "fireType":
+            row["fire_type"],
+
+        "firstSeenAt":
+            row["first_seen_at"],
+
+        "lastSeenAt":
+            row["last_seen_at"],
+    }
+
+# =========================================================
+# AUTOMATIC ML CLASSIFICATION STORAGE
+# =========================================================
+
+
+
+def initialize_classification_cutoff():
+    """
+    Freeze the newest FIRMS acquisition timestamp that existed
+    before automatic classification was enabled.
+
+    Existing historical observations remain temporal evidence.
+    Only observations acquired after this cutoff are eligible
+    for automatic classification.
+    """
+
+    with get_connection() as connection:
+
+        row = connection.execute(
+            """
+            SELECT value
+            FROM system_metadata
+            WHERE key = 'classification_cutoff'
+            """
+        ).fetchone()
+
+        if row:
+            return row["value"]
+
+        latest = connection.execute(
+            """
+            SELECT MAX(acquired_at) AS latest
+            FROM firms_observations
+            """
+        ).fetchone()
+
+        cutoff = (
+            latest["latest"]
+            if latest and latest["latest"]
+            else "1970-01-01T00:00:00Z"
+        )
+
+        connection.execute(
+            """
+            INSERT INTO system_metadata (key, value)
+            VALUES ('classification_cutoff', ?)
+            """,
+            (cutoff,),
+        )
+
+        connection.commit()
+
+        return cutoff
+
+
+def get_unclassified_observations(
+    model_version: str = MODEL_VERSION,
+    limit: int = 100,
+):
+    """
+    Return only post-deployment observations that do not yet
+    have a successful classification for this model.
+
+    Failed classifications are eligible for retry.
+    """
+
+    limit = min(max(int(limit), 1), 1000)
+
+    with get_connection() as connection:
+
+        cutoff_row = connection.execute(
+            """
+            SELECT value
+            FROM system_metadata
+            WHERE key = 'classification_cutoff'
+            """
+        ).fetchone()
+
+        if cutoff_row is None:
+            return []
+
+        cutoff = cutoff_row["value"]
+
+        rows = connection.execute(
+            """
+            SELECT
+                f.id AS observation_id,
+                f.hotspot_id,
+                f.source_product,
+                f.satellite,
+
+                f.latitude,
+                f.longitude,
+
+                f.brightness,
+                f.bright_ti5,
+                f.frp,
+
+                f.confidence,
+                f.raw_confidence,
+
+                f.scan,
+                f.track,
+
+                f.instrument,
+                f.daynight,
+                f.version,
+
+                f.acquired_at
+
+            FROM firms_observations AS f
+
+            LEFT JOIN source_classifications AS c
+                ON c.observation_id = f.id
+                AND c.model_version = ?
+                AND c.classification_status = 'success'
+
+            WHERE
+                f.acquired_at > ?
+                AND c.id IS NULL
+
+            ORDER BY
+                f.acquired_at ASC,
+                f.id ASC
+
+            LIMIT ?
+            """,
+            (
+                model_version,
+                cutoff,
+                limit,
+            ),
+        ).fetchall()
+
+    return [
+        {
+            "observationId": int(row["observation_id"]),
+            "id": row["hotspot_id"],
+
+            "sourceProduct": row["source_product"],
+            "satellite": row["satellite"],
+
+            "lat": row["latitude"],
+            "lng": row["longitude"],
+
+            "brightness": row["brightness"],
+            "brightTi5": row["bright_ti5"],
+            "frp": row["frp"],
+
+            "confidence": row["confidence"],
+            "rawConfidence": row["raw_confidence"],
+
+            "scan": row["scan"],
+            "track": row["track"],
+
+            "instrument": row["instrument"],
+            "dayNight": row["daynight"],
+            "version": row["version"],
+
+            "acquiredAt": row["acquired_at"],
+        }
+        for row in rows
+    ]
+
+
+def save_source_classification(
+    observation_id: int,
+    hotspot_id: str,
+    model_version: str,
+    source_class: str,
+    industrial_probability: float,
+    natural_probability: float,
+    other_probability: float,
+    temporal_status: str | None = None,
+    thermal_change_status: str | None = None,
+    feature_completeness: int | None = None,
+):
+    """
+    Store a successful frozen-model classification.
+    """
+
+    probabilities = [
+        float(industrial_probability),
+        float(natural_probability),
+        float(other_probability),
+    ]
+
+    if not all(
+        value == value and 0.0 <= value <= 1.0
+        for value in probabilities
+    ):
+        raise ValueError(
+            "Classification probabilities are invalid."
+        )
+
+    probability_sum = sum(probabilities)
+
+    if abs(probability_sum - 1.0) > 0.02:
+        raise ValueError(
+            f"Invalid probability sum: {probability_sum}"
+        )
+
+    expected_classes = [
+        "industrial_fire_candidate",
+        "natural_vegetation_fire",
+        "other_uncertain",
+    ]
+
+    predicted_index = max(
+        range(3),
+        key=lambda index: probabilities[index],
+    )
+
+    expected_source_class = expected_classes[predicted_index]
+
+    if source_class != expected_source_class:
+        raise ValueError(
+            "sourceClass does not match calibrated probability argmax."
+        )
+
+    if feature_completeness is not None:
+        feature_completeness = max(
+            0,
+            min(int(feature_completeness), 26),
+        )
+
+    with get_connection() as connection:
+
+        connection.execute(
+            """
+            INSERT INTO source_classifications (
+                observation_id,
+                hotspot_id,
+                model_version,
+
+                source_class,
+
+                industrial_probability,
+                natural_probability,
+                other_probability,
+
+                temporal_status,
+                thermal_change_status,
+
+                feature_completeness,
+
+                classification_status,
+                error_message,
+
+                classified_at
+            )
+            VALUES (
+                ?, ?, ?,
+                ?,
+                ?, ?, ?,
+                ?, ?,
+                ?,
+                'success',
+                NULL,
+                CURRENT_TIMESTAMP
+            )
+
+            ON CONFLICT(observation_id, model_version)
+            DO UPDATE SET
+
+                hotspot_id =
+                    excluded.hotspot_id,
+
+                source_class =
+                    excluded.source_class,
+
+                industrial_probability =
+                    excluded.industrial_probability,
+
+                natural_probability =
+                    excluded.natural_probability,
+
+                other_probability =
+                    excluded.other_probability,
+
+                temporal_status =
+                    excluded.temporal_status,
+
+                thermal_change_status =
+                    excluded.thermal_change_status,
+
+                feature_completeness =
+                    excluded.feature_completeness,
+
+                classification_status =
+                    'success',
+
+                error_message =
+                    NULL,
+
+                classified_at =
+                    CURRENT_TIMESTAMP
+            """,
+            (
+                observation_id,
+                hotspot_id,
+                model_version,
+
+                source_class,
+
+                probabilities[0],
+                probabilities[1],
+                probabilities[2],
+
+                temporal_status,
+                thermal_change_status,
+
+                feature_completeness,
+            ),
+        )
+
+        connection.commit()
+
+
+def save_classification_failure(
+    observation_id: int,
+    hotspot_id: str,
+    model_version: str,
+    error_message: str,
+):
+    """
+    Record failure without fabricating a classification.
+
+    Because get_unclassified_observations joins only successful
+    classifications, this observation can be retried later.
+    """
+
+    message = str(error_message)[:1000]
+
+    with get_connection() as connection:
+
+        connection.execute(
+            """
+            INSERT INTO source_classifications (
+                observation_id,
+                hotspot_id,
+                model_version,
+
+                classification_status,
+                error_message,
+
+                classified_at
+            )
+            VALUES (
+                ?, ?, ?,
+                'failed',
+                ?,
+                CURRENT_TIMESTAMP
+            )
+
+            ON CONFLICT(observation_id, model_version)
+            DO UPDATE SET
+
+                source_class = NULL,
+
+                industrial_probability = NULL,
+                natural_probability = NULL,
+                other_probability = NULL,
+
+                temporal_status = NULL,
+                thermal_change_status = NULL,
+                feature_completeness = NULL,
+
+                classification_status = 'failed',
+
+                error_message =
+                    excluded.error_message,
+
+                classified_at =
+                    CURRENT_TIMESTAMP
+            """,
+            (
+                observation_id,
+                hotspot_id,
+                model_version,
+                message,
+            ),
+        )
+
+        connection.commit()
+
+
+def get_classification_storage_status(
+    model_version: str = MODEL_VERSION,
+):
+    """
+    Small diagnostic helper for /health.
+    """
+
+    with get_connection() as connection:
+
+        row = connection.execute(
+            """
+            SELECT
+                COUNT(*) AS total,
+                SUM(
+                    CASE
+                        WHEN classification_status = 'success'
+                        THEN 1
+                        ELSE 0
+                    END
+                ) AS successful,
+                SUM(
+                    CASE
+                        WHEN classification_status = 'failed'
+                        THEN 1
+                        ELSE 0
+                    END
+                ) AS failed
+
+            FROM source_classifications
+
+            WHERE model_version = ?
+            """,
+            (model_version,),
+        ).fetchone()
+
+        cutoff_row = connection.execute(
+
+            """
+            SELECT value
+            FROM system_metadata
+            WHERE key = 'classification_cutoff'
+            """
+        ).fetchone()
+
+    return {
+        "modelVersion": model_version,
+        "classificationCutoff": (
+            cutoff_row["value"]
+            if cutoff_row
+            else None
+        ),
+        "stored": int(row["total"] or 0),
+        "successful": int(row["successful"] or 0),
+        "failed": int(row["failed"] or 0),
     }

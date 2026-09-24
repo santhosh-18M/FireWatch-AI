@@ -36,8 +36,7 @@ import {
 
 type Props = {
 
-    hotspots:
-    Hotspot[];
+    hotspots: Hotspot[];
 
     selected:
     Hotspot | null;
@@ -62,20 +61,22 @@ type Props = {
     /*
      * Coordinate supplied from GIS History.
      */
-
     focusTarget?:
     [number, number] |
     null;
 
     /*
-     * Marks a persistent historical
-     * observation loaded from SQLite.
+     * Marks a historical observation
+     * loaded from SQLite.
      */
-
     historicalSelectedId?:
     string | null;
 };
 
+
+/* ========================================================
+   MAP TYPES
+======================================================== */
 
 type BaseLayer =
     | "street"
@@ -83,12 +84,45 @@ type BaseLayer =
     | "terrain";
 
 
+type MarkerMode =
+    | "risk"
+    | "source";
+
+
+type SourceFilter =
+    | "All"
+    | "industrial_fire_candidate"
+    | "natural_vegetation_fire"
+    | "other_uncertain"
+    | "unclassified";
+
+
+/* ========================================================
+   CONSTANTS
+======================================================== */
+
 const levels: RiskLevel[] = [
     "Low",
     "Moderate",
     "High",
     "Extreme",
 ];
+
+
+const sourceColors = {
+
+    industrial_fire_candidate:
+        "#f97316",
+
+    natural_vegetation_fire:
+        "#22c55e",
+
+    other_uncertain:
+        "#a78bfa",
+
+    unclassified:
+        "#64748b",
+};
 
 
 /* ========================================================
@@ -243,6 +277,99 @@ function SearchFocus({
 
 
 /* ========================================================
+   PROBABILITY ROW
+======================================================== */
+
+function ProbabilityRow({
+    label,
+    value,
+}: {
+    label: string;
+    value: number | null;
+}) {
+
+    return (
+
+        <div
+            className="
+                flex
+                items-center
+                justify-between
+                gap-3
+            "
+        >
+
+            <span
+                className="
+                    text-slate-400
+                "
+            >
+                {label}
+            </span>
+
+
+            <b>
+
+                {
+                    value !== null
+
+                        ? `${(
+                            value * 100
+                        ).toFixed(2)}%`
+
+                        : "—"
+                }
+
+            </b>
+
+        </div>
+    );
+}
+
+
+/* ========================================================
+   LEGEND ITEM
+======================================================== */
+
+function LegendItem({
+    color,
+    label,
+}: {
+    color: string;
+    label: string;
+}) {
+
+    return (
+
+        <span
+            className="
+                flex
+                items-center
+                gap-1.5
+                text-[10px]
+            "
+        >
+
+            <i
+                className="
+                    h-2.5
+                    w-2.5
+                    rounded-full
+                "
+                style={{
+                    background:
+                        color,
+                }}
+            />
+
+            {label}
+
+        </span>
+    );
+}
+
+
+/* ========================================================
    MAIN
 ======================================================== */
 
@@ -267,6 +394,10 @@ export default function LiveMap({
 }: Props) {
 
 
+    /* =====================================================
+       BASE MAP
+    ====================================================== */
+
     const [
         baseLayer,
         setBaseLayer,
@@ -275,6 +406,10 @@ export default function LiveMap({
             "street"
         );
 
+
+    /* =====================================================
+       RISK FILTER
+    ====================================================== */
 
     const [
         level,
@@ -287,6 +422,36 @@ export default function LiveMap({
             "All"
         );
 
+
+    /* =====================================================
+       MARKER DISPLAY MODE
+    ====================================================== */
+
+    const [
+        markerMode,
+        setMarkerMode,
+    ] =
+        useState<MarkerMode>(
+            "risk"
+        );
+
+
+    /* =====================================================
+       AI SOURCE FILTER
+    ====================================================== */
+
+    const [
+        sourceFilter,
+        setSourceFilter,
+    ] =
+        useState<SourceFilter>(
+            "All"
+        );
+
+
+    /* =====================================================
+       LOCATION SEARCH
+    ====================================================== */
 
     const [
         search,
@@ -353,16 +518,81 @@ export default function LiveMap({
         useMemo(
             () =>
                 hotspots.filter(
-                    hotspot =>
-                        level === "All" ||
-                        hotspot.riskLevel ===
-                        level ||
-                        hotspot.id ===
-                        historicalSelectedId
+                    hotspot => {
+
+                        /*
+                         * Always preserve a specifically
+                         * selected historical observation.
+                         */
+
+                        if (
+                            hotspot.id ===
+                            historicalSelectedId
+                        ) {
+
+                            return true;
+                        }
+
+
+                        /* -------------------------------
+                           RISK MODE
+                        -------------------------------- */
+
+                        if (
+                            markerMode ===
+                            "risk"
+                        ) {
+
+                            return (
+                                level ===
+                                "All" ||
+
+                                hotspot.riskLevel ===
+                                level
+                            );
+                        }
+
+
+                        /* -------------------------------
+                           AI SOURCE MODE
+                        -------------------------------- */
+
+                        const sourceClass =
+                            hotspot.classification
+                                ?.sourceClass;
+
+
+                        if (
+                            sourceFilter ===
+                            "All"
+                        ) {
+
+                            return true;
+                        }
+
+
+                        if (
+                            sourceFilter ===
+                            "unclassified"
+                        ) {
+
+                            return (
+                                !sourceClass
+                            );
+                        }
+
+
+                        return (
+                            sourceClass ===
+                            sourceFilter
+                        );
+                    }
                 ),
             [
                 hotspots,
                 level,
+                markerMode,
+                sourceFilter,
                 historicalSelectedId,
             ]
         );
@@ -522,7 +752,6 @@ export default function LiveMap({
                 query
             );
 
-
         }
         catch (
         error
@@ -537,7 +766,6 @@ export default function LiveMap({
             setSearchError(
                 "Unable to search location"
             );
-
 
         }
         finally {
@@ -612,9 +840,9 @@ export default function LiveMap({
                     )}
 
 
-                {/* -----------------------------------------
+                {/* =========================================
                     GIS HISTORY COORDINATE FOCUS
-                ------------------------------------------ */}
+                ========================================== */}
 
                 <ExternalFocus
                     target={
@@ -623,9 +851,9 @@ export default function LiveMap({
                 />
 
 
-                {/* -----------------------------------------
+                {/* =========================================
                     SELECTED MARKER FOCUS
-                ------------------------------------------ */}
+                ========================================== */}
 
                 <Focus
                     hotspot={
@@ -634,9 +862,9 @@ export default function LiveMap({
                 />
 
 
-                {/* -----------------------------------------
+                {/* =========================================
                     LOCATION SEARCH FOCUS
-                ------------------------------------------ */}
+                ========================================== */}
 
                 <SearchFocus
                     target={
@@ -662,6 +890,15 @@ export default function LiveMap({
                             historicalSelectedId ===
                             hotspot.id;
 
+
+                        const isLocating =
+                            locatingId ===
+                            hotspot.id;
+
+
+                        /* =================================
+                           MARKER SIZE
+                        ================================== */
 
                         let radius =
                             7;
@@ -699,9 +936,39 @@ export default function LiveMap({
                         }
 
 
-                        const isLocating =
-                            locatingId ===
-                            hotspot.id;
+                        /* =================================
+                           SOURCE COLOR
+                        ================================== */
+
+                        const sourceClass =
+                            hotspot.classification
+                                ?.sourceClass;
+
+
+                        const sourceColor =
+                            sourceClass
+
+                                ? sourceColors[
+                                sourceClass
+                                ]
+
+                                : sourceColors
+                                    .unclassified;
+
+
+                        /* =================================
+                           ACTIVE MARKER COLOR
+                        ================================== */
+
+                        const markerColor =
+                            markerMode ===
+                                "source"
+
+                                ? sourceColor
+
+                                : riskColorHex[
+                                hotspot.riskLevel
+                                ];
 
 
                         return (
@@ -723,10 +990,10 @@ export default function LiveMap({
                                 pathOptions={{
 
                                     /*
-                                     * Historical marker gets
-                                     * cyan outline so it is easy
-                                     * to distinguish from current
-                                     * FIRMS detections.
+                                     * Historical marker keeps
+                                     * cyan outline while its fill
+                                     * still represents the active
+                                     * marker display mode.
                                      */
 
                                     color:
@@ -738,14 +1005,10 @@ export default function LiveMap({
 
                                                 ? "#ffffff"
 
-                                                : riskColorHex[
-                                                hotspot.riskLevel
-                                                ],
+                                                : markerColor,
 
                                     fillColor:
-                                        riskColorHex[
-                                        hotspot.riskLevel
-                                        ],
+                                        markerColor,
 
                                     fillOpacity:
                                         isHistorical
@@ -784,13 +1047,15 @@ export default function LiveMap({
 
                                     <div
                                         className="
-                                            min-w-[230px]
+                                            min-w-[250px]
                                             p-2
                                             text-xs
                                         "
                                     >
 
-                                        {/* HISTORICAL BADGE */}
+                                        {/* =================================
+                                            HISTORICAL BADGE
+                                        ================================== */}
 
                                         {isHistorical && (
 
@@ -824,7 +1089,9 @@ export default function LiveMap({
                                         )}
 
 
-                                        {/* HEADER */}
+                                        {/* =================================
+                                            HEADER
+                                        ================================== */}
 
                                         <div
                                             className="
@@ -889,7 +1156,9 @@ export default function LiveMap({
                                         </div>
 
 
-                                        {/* FIRMS DATA */}
+                                        {/* =================================
+                                            FIRMS DATA
+                                        ================================== */}
 
                                         <div
                                             className="
@@ -947,7 +1216,7 @@ export default function LiveMap({
                                                     text-slate-400
                                                 "
                                             >
-                                                Confidence
+                                                FIRMS Confidence
                                             </span>
 
                                             <b>
@@ -988,8 +1257,6 @@ export default function LiveMap({
                                             </b>
 
 
-                                            {/* LOCATION */}
-
                                             <span
                                                 className="
                                                     text-slate-400
@@ -1018,8 +1285,6 @@ export default function LiveMap({
                                             </b>
 
 
-                                            {/* LAND */}
-
                                             <span
                                                 className="
                                                     text-slate-400
@@ -1046,7 +1311,312 @@ export default function LiveMap({
                                         </div>
 
 
-                                        {/* RECOMMENDATION */}
+                                        {/* =================================
+                                            STORED AI CLASSIFICATION
+                                        ================================== */}
+
+                                        {hotspot.classification &&
+                                            hotspot.classification
+                                                .classificationStatus ===
+                                            "success" && (
+
+                                                <div
+                                                    className="
+                                                        mt-3
+                                                        rounded-lg
+                                                        border
+                                                        border-slate-200
+                                                        bg-slate-50
+                                                        p-3
+                                                        dark:border-white/10
+                                                        dark:bg-white/5
+                                                    "
+                                                >
+
+                                                    <div
+                                                        className="
+                                                            flex
+                                                            items-start
+                                                            justify-between
+                                                            gap-3
+                                                        "
+                                                    >
+
+                                                        <div>
+
+                                                            <p
+                                                                className="
+                                                                    text-[9px]
+                                                                    font-semibold
+                                                                    uppercase
+                                                                    tracking-wider
+                                                                    text-slate-400
+                                                                "
+                                                            >
+                                                                FireWatch AI Source
+                                                            </p>
+
+
+                                                            <p
+                                                                className="
+                                                                    mt-1
+                                                                    text-xs
+                                                                    font-semibold
+                                                                    text-slate-900
+                                                                    dark:text-white
+                                                                "
+                                                            >
+                                                                {
+                                                                    hotspot
+                                                                        .classification
+                                                                        .label ||
+                                                                    "Classified thermal source"
+                                                                }
+                                                            </p>
+
+                                                        </div>
+
+
+                                                        {hotspot
+                                                            .classification
+                                                            .confidencePercent !==
+                                                            null && (
+
+                                                                <span
+                                                                    className="
+                                                                    whitespace-nowrap
+                                                                    rounded-full
+                                                                    bg-white/5
+                                                                    px-2
+                                                                    py-1
+                                                                    text-[10px]
+                                                                    font-semibold
+                                                                "
+                                                                >
+
+                                                                    {
+                                                                        hotspot
+                                                                            .classification
+                                                                            .confidencePercent
+                                                                            .toFixed(
+                                                                                2
+                                                                            )
+                                                                    }
+
+                                                                    %
+
+                                                                </span>
+
+                                                            )}
+
+                                                    </div>
+
+
+                                                    {/* -------------------------
+                                                        PROBABILITIES
+                                                    -------------------------- */}
+
+                                                    {hotspot
+                                                        .classification
+                                                        .probabilities && (
+
+                                                            <div
+                                                                className="
+                                                                mt-3
+                                                                space-y-1
+                                                                text-[10px]
+                                                            "
+                                                            >
+
+                                                                <ProbabilityRow
+                                                                    label="Industrial"
+                                                                    value={
+                                                                        hotspot
+                                                                            .classification
+                                                                            .probabilities
+                                                                            .industrialFireCandidate
+                                                                    }
+                                                                />
+
+
+                                                                <ProbabilityRow
+                                                                    label="Natural / Vegetation"
+                                                                    value={
+                                                                        hotspot
+                                                                            .classification
+                                                                            .probabilities
+                                                                            .naturalVegetationFire
+                                                                    }
+                                                                />
+
+
+                                                                <ProbabilityRow
+                                                                    label="Other / Uncertain"
+                                                                    value={
+                                                                        hotspot
+                                                                            .classification
+                                                                            .probabilities
+                                                                            .otherUncertain
+                                                                    }
+                                                                />
+
+                                                            </div>
+
+                                                        )}
+
+
+                                                    {/* -------------------------
+                                                        BEHAVIOR
+                                                    -------------------------- */}
+
+                                                    <div
+                                                        className="
+                                                            mt-3
+                                                            grid
+                                                            grid-cols-2
+                                                            gap-2
+                                                            border-t
+                                                            border-slate-200
+                                                            pt-2
+                                                            text-[10px]
+                                                            dark:border-white/10
+                                                        "
+                                                    >
+
+                                                        <div>
+
+                                                            <span
+                                                                className="
+                                                                    text-slate-400
+                                                                "
+                                                            >
+                                                                Behavior
+                                                            </span>
+
+                                                            <div
+                                                                className="
+                                                                    mt-0.5
+                                                                    font-semibold
+                                                                "
+                                                            >
+
+                                                                {
+                                                                    hotspot
+                                                                        .classification
+                                                                        .temporalStatus ||
+                                                                    "Unavailable"
+                                                                }
+
+                                                            </div>
+
+                                                        </div>
+
+
+                                                        <div>
+
+                                                            <span
+                                                                className="
+                                                                    text-slate-400
+                                                                "
+                                                            >
+                                                                Thermal change
+                                                            </span>
+
+                                                            <div
+                                                                className="
+                                                                    mt-0.5
+                                                                    font-semibold
+                                                                "
+                                                            >
+
+                                                                {
+                                                                    hotspot
+                                                                        .classification
+                                                                        .thermalChangeStatus ||
+                                                                    "Unavailable"
+                                                                }
+
+                                                            </div>
+
+                                                        </div>
+
+                                                    </div>
+
+
+                                                    {/* -------------------------
+                                                        FEATURE COMPLETENESS
+                                                    -------------------------- */}
+
+                                                    {hotspot
+                                                        .classification
+                                                        .featureCompleteness !==
+                                                        null && (
+
+                                                            <div
+                                                                className="
+                                                                mt-2
+                                                                text-[9px]
+                                                                text-slate-400
+                                                            "
+                                                            >
+
+                                                                Feature completeness:{" "}
+
+                                                                {
+                                                                    hotspot
+                                                                        .classification
+                                                                        .featureCompleteness
+                                                                }
+
+                                                                /26
+
+                                                            </div>
+
+                                                        )}
+
+                                                </div>
+
+                                            )}
+
+
+                                        {/* =================================
+                                            NO STORED CLASSIFICATION
+                                        ================================== */}
+
+                                        {(
+                                            !hotspot.classification ||
+                                            hotspot.classification
+                                                .classificationStatus !==
+                                            "success"
+                                        ) && (
+
+                                                <div
+                                                    className="
+                                                    mt-3
+                                                    rounded-md
+                                                    border
+                                                    border-slate-200
+                                                    bg-slate-50
+                                                    p-2
+                                                    text-[10px]
+                                                    text-slate-500
+                                                    dark:border-white/10
+                                                    dark:bg-white/5
+                                                    dark:text-slate-400
+                                                "
+                                                >
+
+                                                    No persisted AI source classification
+                                                    for this observation.
+
+                                                </div>
+
+                                            )}
+
+
+                                        {/* =================================
+                                            RECOMMENDATION
+                                        ================================== */}
 
                                         {hotspot.recommendation && (
 
@@ -1072,7 +1642,9 @@ export default function LiveMap({
                                         )}
 
 
-                                        {/* FULL ANALYSIS */}
+                                        {/* =================================
+                                            FULL ANALYSIS
+                                        ================================== */}
 
                                         <button
                                             disabled={
@@ -1247,14 +1819,16 @@ export default function LiveMap({
                     <div
                         className="
                             glass-card
-                            w-[270px]
+                            w-[290px]
                             rounded-xl
                             p-4
                             shadow-2xl
                         "
                     >
 
-                        {/* HEADER */}
+                        {/* =================================
+                            HEADER
+                        ================================== */}
 
                         <div
                             className="
@@ -1287,9 +1861,7 @@ export default function LiveMap({
                                         font-semibold
                                     "
                                 >
-
                                     Map Tools
-
                                 </p>
 
                             </div>
@@ -1321,7 +1893,9 @@ export default function LiveMap({
                         </div>
 
 
-                        {/* SEARCH */}
+                        {/* =================================
+                            SEARCH
+                        ================================== */}
 
                         <p
                             className="
@@ -1332,9 +1906,7 @@ export default function LiveMap({
                                 text-slate-500
                             "
                         >
-
                             Location Search
-
                         </p>
 
 
@@ -1487,11 +2059,11 @@ export default function LiveMap({
                                         searchedPlace
                                     }
                                     className="
-                                    mt-2
-                                    truncate
-                                    text-[10px]
-                                    text-emerald-400
-                                "
+                                        mt-2
+                                        truncate
+                                        text-[10px]
+                                        text-emerald-400
+                                    "
                                 >
 
                                     ✓{" "}
@@ -1505,7 +2077,9 @@ export default function LiveMap({
                             )}
 
 
-                        {/* MAP STYLE */}
+                        {/* =================================
+                            MAP STYLE
+                        ================================== */}
 
                         <div
                             className="
@@ -1525,9 +2099,7 @@ export default function LiveMap({
                                 text-slate-500
                             "
                         >
-
                             Map Style
-
                         </p>
 
 
@@ -1566,6 +2138,7 @@ export default function LiveMap({
                                             text-[10px]
                                             capitalize
                                             transition
+
                                             ${baseLayer ===
                                                 mapType
 
@@ -1588,7 +2161,9 @@ export default function LiveMap({
                         </div>
 
 
-                        {/* FILTER */}
+                        {/* =================================
+                            MARKER DISPLAY
+                        ================================== */}
 
                         <div
                             className="
@@ -1608,72 +2183,233 @@ export default function LiveMap({
                                 text-slate-500
                             "
                         >
+                            Marker Display
+                        </p>
 
-                            Risk Filter
+
+                        <div
+                            className="
+                                grid
+                                grid-cols-2
+                                gap-1
+                            "
+                        >
+
+                            <button
+                                onClick={() =>
+                                    setMarkerMode(
+                                        "risk"
+                                    )
+                                }
+
+                                className={`
+                                    rounded
+                                    px-2
+                                    py-1.5
+                                    text-[10px]
+                                    transition
+
+                                    ${markerMode ===
+                                        "risk"
+
+                                        ? "bg-fire-500/30 text-fire-300"
+
+                                        : "bg-ink-900/60 text-slate-400"
+                                    }
+                                `}
+                            >
+                                Risk
+                            </button>
+
+
+                            <button
+                                onClick={() =>
+                                    setMarkerMode(
+                                        "source"
+                                    )
+                                }
+
+                                className={`
+                                    rounded
+                                    px-2
+                                    py-1.5
+                                    text-[10px]
+                                    transition
+
+                                    ${markerMode ===
+                                        "source"
+
+                                        ? "bg-fire-500/30 text-fire-300"
+
+                                        : "bg-ink-900/60 text-slate-400"
+                                    }
+                                `}
+                            >
+                                AI Source
+                            </button>
+
+                        </div>
+
+
+                        {/* =================================
+                            ACTIVE FILTER
+                        ================================== */}
+
+                        <p
+                            className="
+                                mb-1
+                                mt-4
+                                text-[10px]
+                                uppercase
+                                tracking-wider
+                                text-slate-500
+                            "
+                        >
+
+                            {
+                                markerMode ===
+                                    "risk"
+
+                                    ? "Risk Filter"
+
+                                    : "AI Source Filter"
+                            }
 
                         </p>
 
 
-                        <select
-                            aria-label="Risk filter"
+                        {markerMode ===
+                            "risk" ? (
 
-                            value={
-                                level
-                            }
+                            <select
+                                aria-label="Risk filter"
 
-                            onChange={
-                                event =>
-                                    setLevel(
-                                        event.target
-                                            .value as
-                                        RiskLevel |
-                                        "All"
-                                    )
-                            }
+                                value={
+                                    level
+                                }
 
-                            className="
-                                w-full
-                                rounded
-                                bg-ink-900
-                                px-2
-                                py-2
-                                text-xs
-                                outline-none
-                            "
-                        >
+                                onChange={
+                                    event =>
+                                        setLevel(
+                                            event.target
+                                                .value as
+                                            RiskLevel |
+                                            "All"
+                                        )
+                                }
 
-                            <option
-                                value="All"
+                                className="
+                                    w-full
+                                    rounded
+                                    bg-ink-900
+                                    px-2
+                                    py-2
+                                    text-xs
+                                    outline-none
+                                "
                             >
-                                All
-                            </option>
+
+                                <option
+                                    value="All"
+                                >
+                                    All
+                                </option>
 
 
-                            {levels.map(
-                                riskLevel => (
+                                {levels.map(
+                                    riskLevel => (
 
-                                    <option
-                                        key={
-                                            riskLevel
-                                        }
-                                        value={
-                                            riskLevel
-                                        }
-                                    >
+                                        <option
+                                            key={
+                                                riskLevel
+                                            }
+                                            value={
+                                                riskLevel
+                                            }
+                                        >
 
-                                        {
-                                            riskLevel
-                                        }
+                                            {
+                                                riskLevel
+                                            }
 
-                                    </option>
+                                        </option>
 
-                                )
-                            )}
+                                    )
+                                )}
 
-                        </select>
+                            </select>
+
+                        ) : (
+
+                            <select
+                                aria-label="AI source filter"
+
+                                value={
+                                    sourceFilter
+                                }
+
+                                onChange={
+                                    event =>
+                                        setSourceFilter(
+                                            event.target
+                                                .value as
+                                            SourceFilter
+                                        )
+                                }
+
+                                className="
+                                    w-full
+                                    rounded
+                                    bg-ink-900
+                                    px-2
+                                    py-2
+                                    text-xs
+                                    outline-none
+                                "
+                            >
+
+                                <option
+                                    value="All"
+                                >
+                                    All
+                                </option>
 
 
-                        {/* COUNT */}
+                                <option
+                                    value="industrial_fire_candidate"
+                                >
+                                    Industrial Candidate
+                                </option>
+
+
+                                <option
+                                    value="natural_vegetation_fire"
+                                >
+                                    Natural / Vegetation
+                                </option>
+
+
+                                <option
+                                    value="other_uncertain"
+                                >
+                                    Other / Uncertain
+                                </option>
+
+
+                                <option
+                                    value="unclassified"
+                                >
+                                    Unclassified
+                                </option>
+
+                            </select>
+
+                        )}
+
+
+                        {/* =================================
+                            COUNT
+                        ================================== */}
 
                         <div
                             className="
@@ -1728,51 +2464,98 @@ export default function LiveMap({
                     left-4
                     z-[1000]
                     flex
+                    flex-wrap
                     gap-3
                     rounded-xl
                     p-3
                 "
             >
 
-                {levels.map(
-                    riskLevel => (
+                {markerMode ===
+                    "risk" ? (
 
-                        <span
-                            key={
-                                riskLevel
-                            }
-                            className="
-                                flex
-                                items-center
-                                gap-1.5
-                                text-[10px]
-                            "
-                        >
+                    levels.map(
+                        riskLevel => (
 
-                            <i
+                            <span
+                                key={
+                                    riskLevel
+                                }
                                 className="
-                                    h-2.5
-                                    w-2.5
-                                    rounded-full
+                                    flex
+                                    items-center
+                                    gap-1.5
+                                    text-[10px]
                                 "
-                                style={{
+                            >
 
-                                    background:
-                                        riskColorHex[
-                                        riskLevel
-                                        ],
+                                <i
+                                    className="
+                                        h-2.5
+                                        w-2.5
+                                        rounded-full
+                                    "
+                                    style={{
 
-                                }}
-                            />
+                                        background:
+                                            riskColorHex[
+                                            riskLevel
+                                            ],
+
+                                    }}
+                                />
 
 
-                            {
-                                riskLevel
-                            }
+                                {
+                                    riskLevel
+                                }
 
-                        </span>
+                            </span>
 
+                        )
                     )
+
+                ) : (
+
+                    <>
+
+                        <LegendItem
+                            color={
+                                sourceColors
+                                    .industrial_fire_candidate
+                            }
+                            label="Industrial"
+                        />
+
+
+                        <LegendItem
+                            color={
+                                sourceColors
+                                    .natural_vegetation_fire
+                            }
+                            label="Natural"
+                        />
+
+
+                        <LegendItem
+                            color={
+                                sourceColors
+                                    .other_uncertain
+                            }
+                            label="Other"
+                        />
+
+
+                        <LegendItem
+                            color={
+                                sourceColors
+                                    .unclassified
+                            }
+                            label="Unclassified"
+                        />
+
+                    </>
+
                 )}
 
 

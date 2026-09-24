@@ -32,15 +32,11 @@ import type {
 
 import {
   analyzeHotspot,
-  classifyHotspot,
   getIncidentResponse,
   getSatelliteEvidence,
   getSatelliteImageUrl,
 } from "@/services/api";
 
-import type {
-  AIClassificationResponse,
-} from "@/services/api";
 
 import {
   RiskBadge,
@@ -48,6 +44,51 @@ import {
 
 import GlassCard from "./GlassCard";
 
+
+type ShapFeature = {
+  feature: string;
+  displayName: string;
+  value: number;
+  shapValue: number;
+  absoluteShapValue: number;
+  direction: string;
+};
+
+type ShapExplanation = {
+  available: boolean;
+  predictedClass: string;
+  predictedClassLabel: string;
+  topFeatures: ShapFeature[];
+  method?: string;
+  error?: string;
+};
+
+
+type ThermalChangeResult = {
+  status: "INSUFFICIENT_HISTORY" | "NORMAL" | "ELEVATED" | "ABNORMAL" | string;
+  historyRadiusKm: number;
+  historyDays: number;
+  historicalObservationCount: number;
+  usableFrpSamples: number;
+  usableBrightnessSamples: number;
+  currentFrp: number | null;
+  historicalMeanFrp: number | null;
+  historicalMedianFrp: number | null;
+  historicalMaxFrp: number | null;
+  frpRatioToHistoricalMedian: number | null;
+  frpRobustZScore: number | null;
+  currentBrightness: number | null;
+  historicalMeanBrightness: number | null;
+  historicalMedianBrightness: number | null;
+  historicalMaxBrightness: number | null;
+  brightnessDeltaFromHistoricalMedian: number | null;
+  brightnessRobustZScore: number | null;
+  reasons: string[];
+  method: string;
+  notice: string;
+  baselineReliability?: "HIGH" | "MODERATE" | "LOW" | string;
+  baselineReliabilityReason?: string;
+};
 
 interface RiskAnalysisPanelProps {
   hotspot: Hotspot | null;
@@ -123,31 +164,6 @@ export default function RiskAnalysisPanel({
   const [
     responseError,
     setResponseError,
-  ] =
-    useState<string | null>(
-      null
-    );
-
-
-  const [
-    aiClassification,
-    setAiClassification,
-  ] =
-    useState<AIClassificationResponse | null>(
-      null
-    );
-
-
-  const [
-    classificationLoading,
-    setClassificationLoading,
-  ] =
-    useState(false);
-
-
-  const [
-    classificationError,
-    setClassificationError,
   ] =
     useState<string | null>(
       null
@@ -242,15 +258,6 @@ export default function RiskAnalysisPanel({
       null
     );
 
-
-    setAiClassification(
-      null
-    );
-
-
-    setClassificationError(
-      null
-    );
 
 
     setSatelliteEvidence(
@@ -431,110 +438,6 @@ export default function RiskAnalysisPanel({
           if (!cancelled) {
 
             setSatelliteLoading(
-              false
-            );
-
-          }
-
-        }
-      );
-
-
-    return () => {
-
-      cancelled =
-        true;
-
-    };
-
-  }, [
-    hotspot?.id,
-    open,
-    activeTab,
-  ]);
-
-
-  /* ======================================================
-     LOAD AI CLASSIFICATION
-  ====================================================== */
-
-  useEffect(() => {
-
-    if (
-      !hotspot ||
-      !open ||
-      activeTab !== "analysis"
-    ) {
-
-      return;
-
-    }
-
-
-    let cancelled =
-      false;
-
-
-    setClassificationLoading(
-      true
-    );
-
-
-    setClassificationError(
-      null
-    );
-
-
-    setAiClassification(
-      null
-    );
-
-
-    classifyHotspot(
-      hotspot
-    )
-      .then(
-        (
-          result:
-            AIClassificationResponse
-        ) => {
-
-          if (!cancelled) {
-
-            setAiClassification(
-              result
-            );
-
-          }
-
-        }
-      )
-
-      .catch(
-        (
-          err:
-            unknown
-        ) => {
-
-          if (!cancelled) {
-
-            setClassificationError(
-              err instanceof Error
-                ? err.message
-                : "AI classification failed"
-            );
-
-          }
-
-        }
-      )
-
-      .finally(
-        () => {
-
-          if (!cancelled) {
-
-            setClassificationLoading(
               false
             );
 
@@ -740,6 +643,46 @@ export default function RiskAnalysisPanel({
       )
       : null;
 
+
+  const thermalChange =
+    analysis?.classification
+      ? ((analysis.classification as unknown as {
+        thermalChange?: ThermalChangeResult;
+      }).thermalChange ?? null)
+      : null;
+
+  const combinedInterpretation =
+    analysis?.classification
+      ? ((analysis.classification as unknown as {
+        combinedInterpretation?: string;
+      }).combinedInterpretation ?? null)
+      : null;
+
+  const shapExplanation =
+    analysis?.classification
+      ? ((analysis.classification as unknown as {
+        shapExplanation?: ShapExplanation;
+      }).shapExplanation ?? null)
+      : null;
+
+  const maxShapMagnitude =
+    shapExplanation?.available && shapExplanation.topFeatures.length > 0
+      ? Math.max(
+        ...shapExplanation.topFeatures.map(
+          (item) => item.absoluteShapValue
+        ),
+        0.000001,
+      )
+      : 1;
+
+
+  const classificationOsm = analysis?.classification?.osmContext;
+  const hasNearbyIndustrialContext = Boolean(
+    classificationOsm && (classificationOsm.distanceToStrongIndustrialKm <= 1.5 || classificationOsm.distanceToSupportingIndustrialKm <= 1.0)
+  );
+  const hasMixedSourceEvidence = Boolean(
+    analysis?.classification && analysis.classification.sourceClass !== "industrial_fire_candidate" && hasNearbyIndustrialContext
+  );
 
   return (
     <>
@@ -1344,37 +1287,17 @@ export default function RiskAnalysisPanel({
                         }
                         label="Nearby Detections"
                         value={
-                          String(
-                            hotspot.nearbyHotspots
-                          )
+                          hotspot.nearbyHotspots !== undefined &&
+                            hotspot.nearbyHotspots !== null
+                            ? String(hotspot.nearbyHotspots)
+                            : "Not available"
                         }
                       />
 
                     </div>
 
 
-                    <GlassCard
-                      className="
-                        p-3
-                      "
-                    >
 
-                      <p
-                        className="
-                          text-[10px]
-                          leading-relaxed
-                          text-slate-500
-                        "
-                      >
-
-                        NASA FIRMS observations represent
-                        satellite-detected thermal anomalies.
-                        They are not by themselves confirmed
-                        industrial or natural fires.
-
-                      </p>
-
-                    </GlassCard>
 
 
                     {/* =======================================
@@ -1610,34 +1533,7 @@ export default function RiskAnalysisPanel({
                               </div>
 
 
-                              <div
-                                className="
-                                  mt-3
-                                  rounded-lg
-                                  border
-                                  border-sky-400/10
-                                  bg-sky-400/[0.035]
-                                  p-3
-                                "
-                              >
 
-                                <p
-                                  className="
-                                    text-[10px]
-                                    leading-relaxed
-                                    text-slate-400
-                                  "
-                                >
-
-                                  Repeated detections indicate
-                                  repeated thermal activity near
-                                  this location. Persistence alone
-                                  does not prove that the source is
-                                  industrial.
-
-                                </p>
-
-                              </div>
 
                             </>
 
@@ -1814,30 +1710,7 @@ export default function RiskAnalysisPanel({
                         </GlassCard>
 
 
-                        <GlassCard
-                          className="
-                            p-3
-                          "
-                        >
 
-                          <p
-                            className="
-                              text-[10px]
-                              leading-relaxed
-                              text-slate-500
-                            "
-                          >
-
-                            OSM context is derived from
-                            nearby mapped features and
-                            proximity. It does not mean
-                            the FIRMS coordinate lies
-                            directly inside a particular
-                            facility.
-
-                          </p>
-
-                        </GlassCard>
 
                       </>
 
@@ -2725,468 +2598,328 @@ export default function RiskAnalysisPanel({
 
 
                         {/* ===================================
-                            CLASSIFICATION
+                            AI SOURCE CLASSIFICATION
                         ==================================== */}
 
                         <SectionTitle>
-                          AI Classification
+                          AI Source Classification
                         </SectionTitle>
 
-
-                        {classificationLoading && (
-
-                          <GlassCard
-                            className="
-                              p-4
-                            "
-                          >
-
-                            <div
-                              className="
-                                flex
-                                items-center
-                                gap-3
-                              "
-                            >
-
-                              <Sparkles
-                                className="
-                                  h-5
-                                  w-5
-                                  animate-pulse
-                                  text-sky-400
-                                "
-                              />
-
-
-                              <div>
-
-                                <p
-                                  className="
-                                    text-sm
-                                    font-semibold
-                                    text-white
-                                  "
-                                >
-                                  Running FireWatch AI...
-                                </p>
-
-
-                                <p
-                                  className="
-                                    mt-1
-                                    text-xs
-                                    text-slate-500
-                                  "
-                                >
-                                  FIRMS + persistence + OSM context
-                                </p>
-
+                        {analysis.classification && (
+                          <GlassCard className="overflow-hidden">
+                            <div className="border-b border-white/5 p-4">
+                              <div className="flex items-start gap-3">
+                                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sky-500/10">
+                                  <Sparkles className="h-5 w-5 text-sky-400" />
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-base font-bold text-white">
+                                    {analysis.classification.label}
+                                  </p>
+                                  <p className="mt-1 text-[10px] uppercase tracking-wider text-slate-500">
+                                    CatBoost AI Source Classifier
+                                  </p>
+                                </div>
                               </div>
 
+                              <div className="mt-4 rounded-xl bg-white/[0.035] p-3">
+                                <div className="flex items-end justify-between gap-4">
+                                  <div>
+                                    <p className="text-[9px] uppercase tracking-wider text-slate-500">Model Confidence</p>
+                                    <p className="mt-1 font-mono text-2xl font-bold text-white">
+                                      {analysis.classification.confidencePercent.toFixed(2)}%
+                                    </p>
+                                  </div>
+                                  <div className="text-right">
+                                    <p className="text-[9px] text-slate-500">Temporal Behaviour</p>
+                                    <p className="mt-1 text-xs font-semibold text-sky-300">
+                                      {analysis.classification.temporalStatus}
+                                    </p>
+                                  </div>
+                                </div>
+                                <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/5">
+                                  <div
+                                    className="h-full rounded-full bg-sky-400"
+                                    style={{ width: `${Math.min(100, analysis.classification.confidencePercent)}%` }}
+                                  />
+                                </div>
+                              </div>
                             </div>
 
-                          </GlassCard>
+                            <div className="border-b border-white/5 p-4">
+                              <p className="mb-3 text-[9px] font-semibold uppercase tracking-wider text-slate-500">Class Probabilities</p>
+                              <div className="space-y-2">
+                                <InfoRow label="Industrial Fire Candidate" value={`${(analysis.classification.probabilities.industrialFireCandidate * 100).toFixed(2)}%`} />
+                                <InfoRow label="Natural / Vegetation Fire Candidate" value={`${(analysis.classification.probabilities.naturalVegetationFire * 100).toFixed(2)}%`} />
+                                <InfoRow label="Other / Uncertain" value={`${(analysis.classification.probabilities.otherUncertain * 100).toFixed(2)}%`} />
+                              </div>
+                            </div>
 
-                        )}
-
-
-                        {classificationError && (
-
-                          <GlassCard
-                            className="
-                              p-4
-                            "
-                          >
-
-                            <p
-                              className="
-                                text-sm
-                                font-semibold
-                                text-white
-                              "
-                            >
-                              AI classification unavailable
-                            </p>
-
-
-                            <p
-                              className="
-                                mt-1
-                                text-xs
-                                leading-relaxed
-                                text-red-300
-                              "
-                            >
-                              {classificationError}
-                            </p>
-
-                          </GlassCard>
-
-                        )}
-
-
-                        {!classificationLoading &&
-                          !classificationError &&
-                          aiClassification && (
-
-                            <GlassCard
-                              className="
-                                overflow-hidden
-                              "
-                            >
-
-                              <div
-                                className="
-                                  border-b
-                                  border-white/5
-                                  p-4
-                                "
-                              >
-
-                                <div
-                                  className="
-                                    flex
-                                    items-start
-                                    gap-3
-                                  "
-                                >
-
-                                  <div
-                                    className="
-                                      flex
-                                      h-11
-                                      w-11
-                                      shrink-0
-                                      items-center
-                                      justify-center
-                                      rounded-xl
-                                      bg-sky-500/10
-                                    "
-                                  >
-
-                                    <Sparkles
-                                      className="
-                                        h-5
-                                        w-5
-                                        text-sky-400
-                                      "
-                                    />
-
-                                  </div>
-
-
-                                  <div
-                                    className="
-                                      min-w-0
-                                      flex-1
-                                    "
-                                  >
-
-                                    <p
-                                      className="
-                                        text-base
-                                        font-bold
-                                        text-white
-                                      "
-                                    >
-
-                                      {
-                                        aiClassification
-                                          .classification
-                                          .displayLabel
-                                      }
-
+                            {shapExplanation?.available && shapExplanation.topFeatures.length > 0 && (
+                              <div className="border-b border-white/5 p-4">
+                                <div className="mb-4 flex items-start justify-between gap-3">
+                                  <div>
+                                    <p className="text-[9px] font-semibold uppercase tracking-wider text-sky-300">
+                                      Why this classification? · SHAP
                                     </p>
-
-
-                                    <p
-                                      className="
-                                        mt-1
-                                        text-[10px]
-                                        uppercase
-                                        tracking-wider
-                                        text-slate-500
-                                      "
-                                    >
-
-                                      FireWatch XGBoost V3
-
+                                    <p className="mt-1 text-[10px] leading-relaxed text-slate-500">
+                                      Top feature values that moved the CatBoost score toward or away from this prediction.
                                     </p>
-
                                   </div>
-
+                                  <span className="shrink-0 rounded-full border border-sky-400/20 bg-sky-400/[0.06] px-2 py-1 text-[8px] font-semibold uppercase tracking-wider text-sky-300">
+                                    Explainable AI
+                                  </span>
                                 </div>
 
+                                <div className="space-y-4">
+                                  {shapExplanation.topFeatures.map((item) => {
+                                    const supports =
+                                      item.direction === "SUPPORTS_SELECTED_CLASS";
+                                    const opposes =
+                                      item.direction === "OPPOSES_SELECTED_CLASS";
+                                    const width = Math.max(
+                                      4,
+                                      (item.absoluteShapValue / maxShapMagnitude) * 100,
+                                    );
 
-                                <div
-                                  className="
-                                    mt-4
-                                    rounded-xl
-                                    bg-white/[0.035]
-                                    p-3
-                                  "
-                                >
+                                    return (
+                                      <div key={item.feature}>
+                                        <div className="mb-1.5 flex items-start justify-between gap-3">
+                                          <div className="min-w-0">
+                                            <p className="truncate text-[10px] font-medium text-slate-200">
+                                              {formatShapFeatureName(item)}
+                                            </p>
+                                            <p className="mt-0.5 font-mono text-[9px] text-slate-500">
+                                              {formatShapFeatureValue(item)}
+                                            </p>
+                                          </div>
+                                          <div className="shrink-0 text-right">
+                                            <p
+                                              className={`text-[9px] font-semibold ${supports
+                                                ? "text-emerald-300"
+                                                : opposes
+                                                  ? "text-orange-300"
+                                                  : "text-slate-400"
+                                                }`}
+                                            >
+                                              {supports
+                                                ? `Pushes toward ${shapExplanation.predictedClassLabel}`
+                                                : opposes
+                                                  ? `Pushes away from ${shapExplanation.predictedClassLabel}`
+                                                  : "Neutral"}
+                                            </p>
+                                            <p className="mt-0.5 font-mono text-[9px] text-slate-500">
+                                              SHAP {item.shapValue >= 0 ? "+" : ""}
+                                              {item.shapValue.toFixed(3)}
+                                            </p>
+                                          </div>
+                                        </div>
 
-                                  <div
-                                    className="
-                                      flex
-                                      items-end
-                                      justify-between
-                                      gap-4
-                                    "
-                                  >
-
-                                    <div>
-
-                                      <p
-                                        className="
-                                          text-[9px]
-                                          uppercase
-                                          tracking-wider
-                                          text-slate-500
-                                        "
-                                      >
-                                        Model Confidence
-                                      </p>
-
-
-                                      <p
-                                        className="
-                                          mt-1
-                                          font-mono
-                                          text-2xl
-                                          font-bold
-                                          text-white
-                                        "
-                                      >
-
-                                        {
-                                          aiClassification
-                                            .classification
-                                            .confidencePercent
-                                            .toFixed(1)
-                                        }%
-
-                                      </p>
-
-                                    </div>
-
-
-                                    <div
-                                      className="
-                                        text-right
-                                      "
-                                    >
-
-                                      <p
-                                        className="
-                                          text-[9px]
-                                          text-slate-500
-                                        "
-                                      >
-                                        Model
-                                      </p>
-
-
-                                      <p
-                                        className="
-                                          mt-1
-                                          text-xs
-                                          font-semibold
-                                          text-slate-300
-                                        "
-                                      >
-                                        V3 Precision
-                                      </p>
-
-                                    </div>
-
-                                  </div>
-
-
-                                  <div
-                                    className="
-                                      mt-3
-                                      h-1.5
-                                      overflow-hidden
-                                      rounded-full
-                                      bg-white/5
-                                    "
-                                  >
-
-                                    <div
-                                      className="
-                                        h-full
-                                        rounded-full
-                                        bg-sky-400
-                                      "
-                                      style={{
-                                        width:
-                                          `${Math.min(
-                                            100,
-                                            aiClassification
-                                              .classification
-                                              .confidencePercent
-                                          )
-                                          }%`,
-                                      }}
-                                    />
-
-                                  </div>
-
+                                        <div className="h-1.5 overflow-hidden rounded-full bg-white/5">
+                                          <div
+                                            className={`h-full rounded-full ${supports
+                                              ? "bg-emerald-400"
+                                              : opposes
+                                                ? "bg-orange-400"
+                                                : "bg-slate-400"
+                                              }`}
+                                            style={{ width: `${width}%` }}
+                                          />
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
                                 </div>
 
+                                <p className="mt-4 text-[9px] leading-relaxed text-slate-500">
+                                  SHAP explains the CatBoost class score; displayed class
+                                  probabilities are calibrated separately.
+                                </p>
                               </div>
+                            )}
 
-
-                              <div
-                                className="
-                                  space-y-2
-                                  p-4
-                                "
-                              >
-
-                                <InfoRow
-                                  label="Industrial context ≤ 1.5 km"
-                                  value={
-                                    aiClassification
-                                      .evidence
-                                      .osm
-                                      .industrialWithin1_5Km
-                                      ? "Detected"
-                                      : "Not detected"
-                                  }
-                                />
-
-
-                                <InfoRow
-                                  label="Natural context ≤ 1.5 km"
-                                  value={
-                                    aiClassification
-                                      .evidence
-                                      .osm
-                                      .naturalWithin1_5Km
-                                      ? "Detected"
-                                      : "Not detected"
-                                  }
-                                />
-
-
-                                <InfoRow
-                                  label="Prior detections · 30 days"
-                                  value={
-                                    String(
-                                      aiClassification
-                                        .evidence
-                                        .persistence
-                                        .detections30d
-                                    )
-                                  }
-                                />
-
-
-                                <InfoRow
-                                  label="Prior active days"
-                                  value={
-                                    String(
-                                      aiClassification
-                                        .evidence
-                                        .persistence
-                                        .distinctActiveDays30d
-                                    )
-                                  }
-                                />
-
+                            <div className="border-b border-white/5 p-4">
+                              <p className="mb-3 text-[9px] font-semibold uppercase tracking-wider text-slate-500">Historical Thermal Activity</p>
+                              <div className="space-y-2">
+                                <InfoRow label="Prior detections · 3 days" value={String(analysis.classification.temporal.detections3d)} />
+                                <InfoRow label="Prior detections · 7 days" value={String(analysis.classification.temporal.detections7d)} />
+                                <InfoRow label="Prior detections · 10 days" value={String(analysis.classification.temporal.detections10d)} />
+                                <InfoRow label="Prior detections · 30 days" value={String(analysis.classification.temporal.detections30d)} />
+                                <InfoRow label="Distinct active days · 30 days" value={String(analysis.classification.temporal.distinctActiveDays30d)} />
                               </div>
+                            </div>
 
-
-                              {aiClassification
-                                .classification
-                                .requiresVerification && (
-
-                                  <div
-                                    className="
-                                      mx-4
-                                      mb-4
-                                      rounded-lg
-                                      border
-                                      border-orange-400/20
-                                      bg-orange-400/[0.06]
-                                      p-3
-                                    "
+                            {thermalChange && (
+                              <div className="border-b border-white/5 p-4">
+                                <div className="mb-3 flex items-center justify-between gap-3">
+                                  <p className="text-[9px] font-semibold uppercase tracking-wider text-slate-500">
+                                    Thermal Change Analysis
+                                  </p>
+                                  <span
+                                    className={`rounded-full border px-2 py-1 text-[9px] font-bold uppercase tracking-wider ${thermalChange.status === "ABNORMAL"
+                                      ? "border-red-400/20 bg-red-400/[0.08] text-red-300"
+                                      : thermalChange.status === "ELEVATED"
+                                        ? "border-orange-400/20 bg-orange-400/[0.08] text-orange-300"
+                                        : thermalChange.status === "NORMAL"
+                                          ? "border-emerald-400/20 bg-emerald-400/[0.08] text-emerald-300"
+                                          : "border-slate-400/20 bg-white/[0.04] text-slate-300"
+                                      }`}
                                   >
+                                    {thermalChange.status.replaceAll("_", " ")}
+                                  </span>
+                                </div>
 
-                                    <div
-                                      className="
-                                        flex
-                                        items-start
-                                        gap-2
-                                      "
-                                    >
-
-                                      <ShieldAlert
-                                        className="
-                                          mt-0.5
-                                          h-4
-                                          w-4
-                                          shrink-0
-                                          text-orange-400
-                                        "
+                                <div className="space-y-2">
+                                  <InfoRow
+                                    label="Current FRP"
+                                    value={formatThermalValue(thermalChange.currentFrp, "MW")}
+                                  />
+                                  {thermalChange.status !== "INSUFFICIENT_HISTORY" && (
+                                    <>
+                                      <InfoRow
+                                        label="Historical median FRP"
+                                        value={formatThermalValue(thermalChange.historicalMedianFrp, "MW")}
                                       />
+                                      <InfoRow
+                                        label="FRP vs baseline"
+                                        value={formatRatio(thermalChange.frpRatioToHistoricalMedian)}
+                                      />
+                                      <InfoRow
+                                        label="Current brightness"
+                                        value={formatThermalValue(thermalChange.currentBrightness, "K")}
+                                      />
+                                      <InfoRow
+                                        label="Historical median brightness"
+                                        value={formatThermalValue(thermalChange.historicalMedianBrightness, "K")}
+                                      />
+                                      <InfoRow
+                                        label="Brightness change"
+                                        value={formatSignedThermalValue(
+                                          thermalChange.brightnessDeltaFromHistoricalMedian,
+                                          "K",
+                                        )}
+                                      />
+                                      <InfoRow
+                                        label="Historical observations"
+                                        value={String(thermalChange.historicalObservationCount)}
+                                      />
+                                    </>
+                                  )}
+                                  {thermalChange.status !== "INSUFFICIENT_HISTORY" && (
+                                    <>
+                                      <InfoRow
+                                        label="Baseline reliability"
+                                        value={
+                                          thermalChange.baselineReliability
+                                            ? thermalChange.baselineReliability.replaceAll("_", " ")
+                                            : "Unavailable"
+                                        }
+                                      />
+                                      <InfoRow
+                                        label="Usable FRP samples"
+                                        value={String(thermalChange.usableFrpSamples)}
+                                      />
+                                      <InfoRow
+                                        label="Usable brightness samples"
+                                        value={String(thermalChange.usableBrightnessSamples)}
+                                      />
+                                    </>
+                                  )}
+                                </div>
 
-
-                                      <p
-                                        className="
-                                          text-[10px]
-                                          leading-relaxed
-                                          text-orange-200
-                                        "
-                                      >
-
-                                        Industrial fire candidate.
-                                        Requires satellite and contextual
-                                        verification before incident confirmation.
-
-                                      </p>
-
-                                    </div>
-
+                                {thermalChange.status !== "INSUFFICIENT_HISTORY" && thermalChange.baselineReliabilityReason && (
+                                  <div className="mt-3 rounded-lg border border-sky-400/10 bg-sky-400/[0.035] p-3">
+                                    <p className="text-[9px] font-semibold uppercase tracking-wider text-sky-300">
+                                      Baseline quality
+                                    </p>
+                                    <p className="mt-1 text-[10px] leading-relaxed text-slate-400">
+                                      {thermalChange.baselineReliabilityReason}
+                                    </p>
                                   </div>
-
                                 )}
 
+                                {thermalChange.reasons.length > 0 && (
+                                  <div className="mt-3 rounded-lg bg-white/[0.025] p-3">
+                                    {thermalChange.reasons.map((reason, index) => (
+                                      <div key={index} className="flex items-start gap-2 py-1">
+                                        <div
+                                          className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${thermalChange.status === "ABNORMAL"
+                                            ? "bg-red-400"
+                                            : thermalChange.status === "ELEVATED"
+                                              ? "bg-orange-400"
+                                              : thermalChange.status === "NORMAL"
+                                                ? "bg-emerald-400"
+                                                : "bg-slate-400"
+                                            }`}
+                                        />
+                                        <p className="text-[10px] leading-relaxed text-slate-400">
+                                          {reason}
+                                        </p>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
 
-                              <div
-                                className="
-                                  border-t
-                                  border-white/5
-                                  px-4
-                                  py-3
-                                "
-                              >
-
-                                <p
-                                  className="
-                                    text-[9px]
-                                    leading-relaxed
-                                    text-slate-500
-                                  "
-                                >
-
-                                  AI classification uses NASA FIRMS thermal
-                                  measurements, prior thermal persistence and
-                                  OpenStreetMap context. Model confidence is
-                                  relative to contextual weak-label classes,
-                                  not a confirmed real-world fire probability.
-
+                                <p className="mt-3 text-[9px] leading-relaxed text-slate-500">
+                                  {thermalChange.status === "INSUFFICIENT_HISTORY" ? "Not enough prior local FIRMS observations are available to establish a reliable thermal baseline for change comparison." : thermalChange.notice}
                                 </p>
-
                               </div>
+                            )}
 
-                            </GlassCard>
+                            {combinedInterpretation && (
+                              <div className="border-b border-white/5 p-4">
+                                <p className="mb-2 text-[9px] font-semibold uppercase tracking-wider text-slate-500">
+                                  Combined Interpretation
+                                </p>
+                                <p className="text-[11px] leading-relaxed text-slate-300">
+                                  {combinedInterpretation}
+                                </p>
+                              </div>
+                            )}
 
-                          )}
+                            <div className="border-b border-white/5 p-4">
+                              <p className="mb-3 text-[9px] font-semibold uppercase tracking-wider text-slate-500">Model Geospatial Context</p>
+                              <div className="space-y-2">
+                                <InfoRow label="Strong industrial context" value={`${analysis.classification.osmContext.distanceToStrongIndustrialKm.toFixed(2)} km`} />
+                                <InfoRow label="Supporting industrial context" value={`${analysis.classification.osmContext.distanceToSupportingIndustrialKm.toFixed(2)} km`} />
+                                <InfoRow label="Infrastructure context" value={`${analysis.classification.osmContext.distanceToInfrastructureKm.toFixed(2)} km`} />
+                                <InfoRow label="Vegetation / agriculture context" value={`${analysis.classification.osmContext.distanceToVegetationKm.toFixed(2)} km`} />
+                              </div>
+                            </div>
+
+                            {hasMixedSourceEvidence && (
+                              <div className="mx-4 mt-4 rounded-lg border border-amber-400/20 bg-amber-400/[0.06] p-3">
+                                <div className="flex items-start gap-2">
+                                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                                  <div>
+                                    <p className="text-[10px] font-semibold text-amber-200">Mixed Source Evidence</p>
+                                    <p className="mt-1 text-[10px] leading-relaxed text-amber-200/80">Nearby industrial context is present, but the complete 26-feature CatBoost pattern favors {analysis.classification.label}. Review OSM, thermal history and satellite evidence together.</p>
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+
+                            {analysis.classification.sourceClass === "industrial_fire_candidate" && (
+                              <div className="mx-4 mt-4 rounded-lg border border-orange-400/20 bg-orange-400/[0.06] p-3">
+                                <div className="flex items-start gap-2">
+                                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-orange-400" />
+                                  <p className="text-[10px] leading-relaxed text-orange-200">
+                                    Industrial candidate detected · Review satellite evidence and thermal-change status.
+                                  </p>
+                                </div>
+                              </div>
+                            )}
+
+                            <div className="p-4">
+                              <InfoRow label="Model" value="CatBoost · 26 features · FIRMS + Temporal + OSM" />
+                              {analysis.classification.featureQuality.trainingMedianFillCount > 0 && (
+                                <p className="mt-3 text-[9px] leading-relaxed text-amber-300/80">
+                                  Feature completeness: {26 - analysis.classification.featureQuality.trainingMedianFillCount}/26 observed · {analysis.classification.featureQuality.trainingMedianFillCount} model default applied.
+                                </p>
+                              )}
+                            </div>
+                          </GlassCard>
+                        )}
 
                       </>
 
@@ -3905,11 +3638,7 @@ export default function RiskAnalysisPanel({
 
                       <InfoRow
                         label="Nearby Hotspots"
-                        value={
-                          String(
-                            hotspot.nearbyHotspots
-                          )
-                        }
+                        value={hotspot.nearbyHotspots !== undefined && hotspot.nearbyHotspots !== null ? String(hotspot.nearbyHotspots) : "Not available"}
                       />
 
 
@@ -4822,6 +4551,68 @@ function InfoRow({
     </div>
 
   );
+}
+
+
+function formatShapFeatureName(item: ShapFeature): string {
+  const labels: Record<string, string> = {
+    distance_to_strong_industrial_km: "Distance to Strong Industrial Context",
+    distance_to_supporting_industrial_km: "Distance to Supporting Industrial Context",
+    distance_to_infrastructure_km: "Distance to Infrastructure Context",
+    distance_to_vegetation_km: "Distance to Vegetation / Agriculture Context",
+    strong_industrial_vs_vegetation_distance_km: "Industrial vs Vegetation Distance",
+    detections_3d: "Prior Detections · 3 Days", detections_7d: "Prior Detections · 7 Days",
+    detections_10d: "Prior Detections · 10 Days", detections_30d: "Prior Detections · 30 Days",
+    distinct_active_days_30d: "Distinct Active Days · 30 Days", active_days_fraction_30d: "Active-Day Fraction · 30 Days",
+    frp_ratio_to_history: "FRP Ratio to Local History", bright_t31: "VIIRS T31 / TI5 Brightness",
+  };
+  return labels[item.feature] ?? item.displayName;
+}
+
+function formatShapFeatureValue(item: ShapFeature): string {
+  if (!Number.isFinite(item.value)) return "Unavailable";
+  if (item.feature.startsWith("distance_to_") || item.feature === "strong_industrial_vs_vegetation_distance_km") return `${item.value.toFixed(2)} km`;
+  if (item.feature.startsWith("detections_") || item.feature === "distinct_active_days_30d") return String(Math.round(item.value));
+  return item.value.toFixed(3);
+}
+
+/* ========================================================
+   THERMAL CHANGE FORMATTERS
+======================================================== */
+
+function formatThermalValue(
+  value: number | null,
+  unit: string,
+): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "Unavailable";
+  }
+
+  return `${value.toFixed(2)} ${unit}`;
+}
+
+
+function formatSignedThermalValue(
+  value: number | null,
+  unit: string,
+): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "Unavailable";
+  }
+
+  const sign = value > 0 ? "+" : "";
+  return `${sign}${value.toFixed(2)} ${unit}`;
+}
+
+
+function formatRatio(
+  value: number | null,
+): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "Unavailable";
+  }
+
+  return `${value.toFixed(2)}×`;
 }
 
 

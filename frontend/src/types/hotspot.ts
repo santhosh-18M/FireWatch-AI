@@ -10,10 +10,101 @@ export type RiskLevel =
 
 
 /* ========================================================
+   STORED GIS CLASSIFICATION
+======================================================== */
+
+export type StoredMLSourceClass =
+    | "industrial_fire_candidate"
+    | "natural_vegetation_fire"
+    | "other_uncertain";
+
+
+export type StoredTemporalStatus =
+    | "EPISODIC"
+    | "RECURRENT"
+    | "PERSISTENT";
+
+
+export type ThermalChangeStatus =
+    | "INSUFFICIENT_HISTORY"
+    | "NORMAL"
+    | "ELEVATED"
+    | "ABNORMAL";
+
+
+export interface StoredGISProbabilities {
+
+    industrialFireCandidate:
+    number | null;
+
+    naturalVegetationFire:
+    number | null;
+
+    otherUncertain:
+    number | null;
+}
+
+
+export interface StoredGISClassification {
+
+    sourceClass:
+    StoredMLSourceClass | null;
+
+    label:
+    string | null;
+
+    confidence:
+    number | null;
+
+    confidencePercent:
+    number | null;
+
+    probabilities:
+    StoredGISProbabilities | null;
+
+    temporalStatus:
+    StoredTemporalStatus | null;
+
+    thermalChangeStatus:
+    ThermalChangeStatus | null;
+
+    featureCompleteness:
+    number | null;
+
+    classificationStatus:
+    | "success"
+    | "failed"
+    | "pending"
+    | "unavailable";
+
+    modelVersion:
+    string | null;
+
+    classifiedAt:
+    string | null;
+
+    error?:
+    string | null;
+}
+
+
+/* ========================================================
+   RISK
+======================================================== */
+
+export type RiskLevel =
+    | "Low"
+    | "Moderate"
+    | "High"
+    | "Extreme";
+
+
+/* ========================================================
    HOTSPOT
 ======================================================== */
 
 export interface Hotspot {
+
     id: string;
 
     name: string;
@@ -23,35 +114,63 @@ export interface Hotspot {
     lat: number;
     lng: number;
 
+    satellite?: string;
+
+    brightness: number;
+
+    brightTi5?: number;
+
+    frp: number;
+
+    confidence: number;
+
+    scan: number;
+
+    track: number;
+
+    rawConfidence:
+    string | number;
+
+    instrument?: string;
+
+    dayNight: string;
+
+    version?: string;
+
+    sourceProduct?: string;
+
+    acquiredAt: string;
+
     riskScore: number;
 
     riskLevel: RiskLevel;
 
     fireType: string;
 
-    confidence: number;
-
     landType: string;
 
-    brightness: number;
-
-    frp: number;
-
-    vegetation?: number | null;
+    vegetation?:
+    number | null;
 
     nearbyHotspots: number;
 
     recommendation: string;
 
-    riskExplanation: string[];
+    riskExplanation:
+    string[];
 
     riskContributors:
     Record<string, number>;
 
-    acquiredAt: string;
+    /*
+     * Persisted FireWatch classification.
+     *
+     * null/undefined is valid for observations
+     * predating automatic classification.
+     */
+    classification?:
+    StoredGISClassification | null;
 }
-
-
 /* ========================================================
    LOCATION
 ======================================================== */
@@ -88,6 +207,12 @@ export interface OSMContext {
 
     nearestAgricultureKm: number | null;
 
+    nearestNaturalKm?: number | null;
+
+    industrialWithin1_5Km?: boolean;
+
+    naturalWithin1_5Km?: boolean;
+
     nearestFeature: string | null;
 
     nearestFeatureName: string | null;
@@ -113,6 +238,12 @@ export interface FIRMSAnalysisInput {
 
     confidence: number | null;
 
+    scan: number | null;
+
+    track: number | null;
+
+    rawConfidence: string | null;
+
     nearbyHotspots: number;
 
     referenceDate?: string | null;
@@ -132,7 +263,6 @@ export interface PersistenceFeatures {
 
     detections30d: number;
 
-
     distinctActiveDays3d: number;
 
     distinctActiveDays7d: number;
@@ -141,16 +271,13 @@ export interface PersistenceFeatures {
 
     distinctActiveDays30d: number;
 
-
     observationSpanDays: number;
 
     activeDayFraction30d: number;
 
-
     meanDetectionDistanceM: number | null;
 
     maxDetectionDistanceM: number | null;
-
 
     meanGapDays: number | null;
 
@@ -219,7 +346,11 @@ export interface PersistenceAnalysis {
 
     historicalRecordsDownloaded?: number;
 
+    historicalRecordsStored?: number;
+
     matchingDetections?: number;
+
+    currentObservationExcluded?: boolean;
 
     features:
     PersistenceFeatures | null;
@@ -299,15 +430,117 @@ export interface SatelliteEvidence {
 
 
 /* ========================================================
-   CLASSIFICATION
+   ML SOURCE CLASSES
+======================================================== */
+
+export type MLSourceClass =
+    | "industrial_fire_candidate"
+    | "natural_vegetation_fire"
+    | "other_uncertain";
+
+
+export type TemporalStatus =
+    | "EPISODIC"
+    | "RECURRENT"
+    | "PERSISTENT";
+
+
+/* ========================================================
+   ML PROBABILITIES
+======================================================== */
+
+export interface MLProbabilities {
+    industrialFireCandidate: number;
+
+    naturalVegetationFire: number;
+
+    otherUncertain: number;
+}
+
+
+/* ========================================================
+   ML TEMPORAL FEATURES
+======================================================== */
+
+export interface MLTemporalFeatures {
+    detections3d: number;
+
+    detections7d: number;
+
+    detections10d: number;
+
+    detections30d: number;
+
+    distinctActiveDays30d: number;
+
+    frpRatioToHistory: number | null;
+
+    activeDaysFraction30d: number;
+}
+
+
+/* ========================================================
+   ML OSM CONTEXT
+======================================================== */
+
+export interface MLOSMContext {
+    distanceToStrongIndustrialKm: number;
+
+    distanceToSupportingIndustrialKm: number;
+
+    distanceToInfrastructureKm: number;
+
+    distanceToVegetationKm: number;
+
+    industrialVsVegetationDistanceKm: number;
+}
+
+
+/* ========================================================
+   ML FEATURE QUALITY
+======================================================== */
+
+export interface MLFeatureQuality {
+    trainingMedianFilled: string[];
+
+    trainingMedianFillCount: number;
+}
+
+
+/* ========================================================
+   FROZEN ML CLASSIFICATION
 ======================================================== */
 
 export interface ClassificationResult {
-    label: string | null;
+    modelVersion: string;
 
-    confidence: number | null;
+    architecture: string;
 
-    modelStatus: string;
+    sourceClass: MLSourceClass;
+
+    label: string;
+
+    confidence: number;
+
+    confidencePercent: number;
+
+    probabilities: MLProbabilities;
+
+    rawProbabilities: MLProbabilities;
+
+    temporalStatus: TemporalStatus;
+
+    temporal: MLTemporalFeatures;
+
+    osmContext: MLOSMContext;
+
+    evidence: string[];
+
+    featureQuality: MLFeatureQuality;
+
+    interpretation: string;
+
+    industrialCandidateNotice: string | null;
 }
 
 
@@ -316,6 +549,8 @@ export interface ClassificationResult {
 ======================================================== */
 
 export interface Analysis {
+    hotspotId: string;
+
     lat: number;
 
     lng: number;
@@ -351,11 +586,11 @@ export interface Analysis {
 
     recommendation: string;
 
+    classification: ClassificationResult;
+
     fireType: string;
 
     modelStatus: string;
-
-    classification: ClassificationResult;
 }
 
 

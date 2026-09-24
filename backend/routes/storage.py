@@ -5,10 +5,12 @@ from fastapi import (
 )
 
 from services.database_service import (
+    MODEL_VERSION,
     get_database_status,
     get_historical_analytics,
     get_hotspots_in_bbox,
     get_repeated_thermal_locations,
+    get_source_classification,
 )
 
 
@@ -96,12 +98,211 @@ async def repeated_thermal_locations(
 
     try:
 
-        return get_repeated_thermal_locations(
+        # -------------------------------------------------
+        # 1. Build repeated-location groups from stored
+        #    NASA FIRMS observations.
+        # -------------------------------------------------
+
+        result = get_repeated_thermal_locations(
             days=days,
             radius_km=radius_km,
             min_active_days=min_active_days,
             limit=limit,
         )
+
+        # -------------------------------------------------
+        # 2. Preserve existing response structure.
+        # -------------------------------------------------
+
+        if isinstance(
+            result,
+            list,
+        ):
+
+            locations = result
+
+        elif isinstance(
+            result,
+            dict,
+        ):
+
+            possible_locations = (
+                result.get(
+                    "locations"
+                )
+                or
+                result.get(
+                    "items"
+                )
+                or
+                result.get(
+                    "results"
+                )
+            )
+
+            if isinstance(
+                possible_locations,
+                list,
+            ):
+
+                locations = (
+                    possible_locations
+                )
+
+            else:
+
+                return result
+
+        else:
+
+            return result
+
+        # -------------------------------------------------
+        # 3. Attach STORED classification belonging to
+        #    the latest FIRMS observation in each repeated
+        #    thermal location.
+        #
+        #    IMPORTANT:
+        #    CatBoost is NOT executed here.
+        # -------------------------------------------------
+
+        for location in locations:
+
+            if not isinstance(
+                location,
+                dict,
+            ):
+
+                continue
+
+            latest_hotspot_id = (
+                location.get(
+                    "latestObservationId"
+                )
+            )
+
+            # ---------------------------------------------
+            # Default state.
+            # ---------------------------------------------
+
+            location[
+                "classification"
+            ] = {
+
+                "sourceClass":
+                    None,
+
+                "label":
+                    None,
+
+                "confidence":
+                    None,
+
+                "confidencePercent":
+                    None,
+
+                "probabilities":
+                    None,
+
+                "temporalStatus":
+                    None,
+
+                "thermalChangeStatus":
+                    None,
+
+                "featureCompleteness":
+                    None,
+
+                "classificationStatus":
+                    "unavailable",
+
+                "modelVersion":
+                    MODEL_VERSION,
+
+                "classifiedAt":
+                    None,
+
+                "modelStatus":
+                    "No stored classification",
+            }
+
+            if not latest_hotspot_id:
+
+                location[
+                    "classification"
+                ][
+                    "modelStatus"
+                ] = (
+                    "Latest observation unavailable"
+                )
+
+                continue
+
+            # ---------------------------------------------
+            # Read persisted ML result.
+            #
+            # NO MODEL INFERENCE.
+            # ---------------------------------------------
+
+            stored = (
+                get_source_classification(
+                    hotspot_id=
+                        latest_hotspot_id,
+
+                    model_version=
+                        MODEL_VERSION,
+                )
+            )
+
+            if not stored:
+
+                continue
+
+            # ---------------------------------------------
+            # Classification exists but failed.
+            # ---------------------------------------------
+
+            if (
+                stored.get(
+                    "classificationStatus"
+                )
+                != "success"
+            ):
+
+                location[
+                    "classification"
+                ] = {
+
+                    **stored,
+
+                    "modelStatus":
+                        (
+                            "Stored classification "
+                            "not successful"
+                        ),
+                }
+
+                continue
+
+            # ---------------------------------------------
+            # Successful persisted classification.
+            # ---------------------------------------------
+
+            location[
+                "classification"
+            ] = {
+
+                **stored,
+
+                "modelStatus":
+                    "Stored classification",
+            }
+
+        # -------------------------------------------------
+        # 4. Return original repeated-location response.
+        # -------------------------------------------------
+
+        return result
 
     except ValueError as exc:
 
@@ -161,6 +362,16 @@ async def stored_hotspots(
 ):
 
     try:
+
+        # -------------------------------------------------
+        # get_hotspots_in_bbox() now performs a LEFT JOIN
+        # with source_classifications.
+        #
+        # Therefore every GIS hotspot can contain its
+        # persisted FireWatch ML classification.
+        #
+        # No CatBoost inference occurs here.
+        # -------------------------------------------------
 
         return get_hotspots_in_bbox(
             min_lat=min_lat,

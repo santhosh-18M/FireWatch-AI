@@ -88,18 +88,6 @@ function storedToHotspot(
         );
 
 
-    const riskScore =
-        Number(
-            row.riskScore
-        );
-
-
-    const riskLevel =
-        typeof row.riskLevel === "string"
-            ? row.riskLevel
-            : null;
-
-
     const acquiredAt =
         typeof row.acquiredAt === "string"
             ? row.acquiredAt
@@ -113,8 +101,6 @@ function storedToHotspot(
         !Number.isFinite(brightness) ||
         !Number.isFinite(frp) ||
         !Number.isFinite(confidence) ||
-        !Number.isFinite(riskScore) ||
-        !riskLevel ||
         !acquiredAt
     ) {
 
@@ -127,47 +113,397 @@ function storedToHotspot(
     }
 
 
-    return {
+    const optionalNumber = (
+        value: unknown
+    ): number | undefined => {
+
+        if (
+            value === null ||
+            value === undefined ||
+            value === ""
+        ) {
+
+            return undefined;
+        }
+
+
+        const parsed =
+            Number(value);
+
+
+        return Number.isFinite(parsed)
+            ? parsed
+            : undefined;
+    };
+
+
+    /* =====================================================
+       RISK
+    ====================================================== */
+
+    const storedRiskScore =
+        row.riskScore === null ||
+            row.riskScore === undefined
+
+            ? null
+
+            : Number(
+                row.riskScore
+            );
+
+
+    const riskScore =
+        storedRiskScore !== null &&
+            Number.isFinite(
+                storedRiskScore
+            )
+
+            ? storedRiskScore
+
+            : 0;
+
+
+    const riskLevel =
+        (
+            row.riskLevel === "Low" ||
+            row.riskLevel === "Moderate" ||
+            row.riskLevel === "High" ||
+            row.riskLevel === "Extreme"
+        )
+
+            ? row.riskLevel
+
+            : "Low";
+
+
+    /* =====================================================
+       STORED CLASSIFICATION
+    ====================================================== */
+
+    let classification:
+        Hotspot["classification"] =
+        null;
+
+
+    if (
+        row.classification &&
+        typeof row.classification ===
+        "object"
+    ) {
+
+        const stored =
+            row.classification as
+            Record<string, unknown>;
+
+
+        const sourceClass =
+            stored.sourceClass ===
+                "industrial_fire_candidate" ||
+
+                stored.sourceClass ===
+                "natural_vegetation_fire" ||
+
+                stored.sourceClass ===
+                "other_uncertain"
+
+                ? stored.sourceClass
+
+                : null;
+
+
+        const temporalStatus =
+            stored.temporalStatus ===
+                "EPISODIC" ||
+
+                stored.temporalStatus ===
+                "RECURRENT" ||
+
+                stored.temporalStatus ===
+                "PERSISTENT"
+
+                ? stored.temporalStatus
+
+                : null;
+
+
+        const thermalChangeStatus =
+            stored.thermalChangeStatus ===
+                "INSUFFICIENT_HISTORY" ||
+
+                stored.thermalChangeStatus ===
+                "NORMAL" ||
+
+                stored.thermalChangeStatus ===
+                "ELEVATED" ||
+
+                stored.thermalChangeStatus ===
+                "ABNORMAL"
+
+                ? stored.thermalChangeStatus
+
+                : null;
+
+
+        let probabilities:
+            NonNullable<
+                Hotspot["classification"]
+            >["probabilities"] =
+            null;
+
+
+        if (
+            stored.probabilities &&
+            typeof stored.probabilities ===
+            "object"
+        ) {
+
+            const p =
+                stored.probabilities as
+                Record<string, unknown>;
+
+
+            probabilities = {
+
+                industrialFireCandidate:
+                    typeof p.industrialFireCandidate ===
+                        "number"
+
+                        ? p.industrialFireCandidate
+
+                        : null,
+
+
+                naturalVegetationFire:
+                    typeof p.naturalVegetationFire ===
+                        "number"
+
+                        ? p.naturalVegetationFire
+
+                        : null,
+
+
+                otherUncertain:
+                    typeof p.otherUncertain ===
+                        "number"
+
+                        ? p.otherUncertain
+
+                        : null,
+            };
+        }
+
+
+        const classificationStatus =
+            stored.classificationStatus ===
+                "success" ||
+
+                stored.classificationStatus ===
+                "failed" ||
+
+                stored.classificationStatus ===
+                "pending"
+
+                ? stored.classificationStatus
+
+                : "unavailable";
+
+
+        classification = {
+
+            sourceClass,
+
+            label:
+                typeof stored.label ===
+                    "string"
+
+                    ? stored.label
+
+                    : null,
+
+
+            confidence:
+                typeof stored.confidence ===
+                    "number"
+
+                    ? stored.confidence
+
+                    : null,
+
+
+            confidencePercent:
+                typeof stored.confidencePercent ===
+                    "number"
+
+                    ? stored.confidencePercent
+
+                    : null,
+
+
+            probabilities,
+
+            temporalStatus,
+
+            thermalChangeStatus,
+
+
+            featureCompleteness:
+                typeof stored.featureCompleteness ===
+                    "number"
+
+                    ? stored.featureCompleteness
+
+                    : null,
+
+
+            classificationStatus,
+
+
+            modelVersion:
+                typeof stored.modelVersion ===
+                    "string"
+
+                    ? stored.modelVersion
+
+                    : null,
+
+
+            classifiedAt:
+                typeof stored.classifiedAt ===
+                    "string"
+
+                    ? stored.classifiedAt
+
+                    : null,
+
+
+            error:
+                typeof stored.error ===
+                    "string"
+
+                    ? stored.error
+
+                    : null,
+        };
+    }
+
+
+    /* =====================================================
+       BUILD HOTSPOT
+    ====================================================== */
+
+    const historicalHotspot: Hotspot = {
 
         id,
 
         name:
             "Stored FIRMS Observation",
 
+        state:
+            "Unresolved",
+
         lat,
 
         lng,
 
+        satellite:
+            typeof row.satellite ===
+                "string"
+
+                ? row.satellite
+
+                : "Unknown",
+
         brightness,
+
+        brightTi5:
+            optionalNumber(
+                row.brightTi5
+            ),
 
         frp,
 
         confidence,
 
-        riskScore,
+        scan:
+            optionalNumber(
+                row.scan
+            ) ?? 0,
 
-        riskLevel:
-            riskLevel as Hotspot["riskLevel"],
+        track:
+            optionalNumber(
+                row.track
+            ) ?? 0,
+
+        rawConfidence:
+            typeof row.rawConfidence ===
+                "string" ||
+                typeof row.rawConfidence ===
+                "number"
+
+                ? row.rawConfidence
+
+                : "",
+
+        instrument:
+            typeof row.instrument ===
+                "string"
+
+                ? row.instrument
+
+                : undefined,
+
+        dayNight:
+            typeof row.dayNight ===
+                "string"
+
+                ? row.dayNight
+
+                : "",
+
+        version:
+            typeof row.version ===
+                "string"
+
+                ? row.version
+
+                : undefined,
+
+        sourceProduct:
+            typeof row.sourceProduct ===
+                "string"
+
+                ? row.sourceProduct
+
+                : undefined,
 
         acquiredAt,
 
-        satellite:
-            typeof row.satellite === "string"
-                ? row.satellite
-                : "Unknown",
+        riskScore,
 
-        state:
-            "Unresolved",
-
-        landType:
-            typeof row.landType === "string"
-                ? row.landType
-                : "Unknown",
+        riskLevel,
 
         fireType:
-            typeof row.fireType === "string"
+            typeof row.fireType ===
+                "string" &&
+                row.fireType.trim() !== ""
+
                 ? row.fireType
+
                 : "Unclassified thermal source",
+
+        landType:
+            typeof row.landType ===
+                "string" &&
+                row.landType.trim() !== ""
+
+                ? row.landType
+
+                : "Unknown",
+
+        nearbyHotspots:
+            optionalNumber(
+                row.nearbyHotspots
+            ) ?? 0,
 
         recommendation:
             "",
@@ -176,11 +512,14 @@ function storedToHotspot(
             [],
 
         riskContributors:
-            [],
+            {},
 
-    } as Hotspot;
+        classification,
+    };
+
+
+    return historicalHotspot;
 }
-
 
 /* ========================================================
    MAIN PAGE
@@ -357,72 +696,204 @@ export default function LiveMapPage() {
         const controller =
             new AbortController();
 
+        setLoading(true);
+        setError("");
 
-        setLoading(
-            true
-        );
+        async function loadData() {
 
+            try {
 
-        setError(
-            ""
-        );
-
-
-        getHotspots(
-            controller.signal
-        )
-            .then(
-                data => {
-
-                    setHotspots(
-                        data
+                const liveHotspots =
+                    await getHotspots(
+                        controller.signal
                     );
 
-
-                    setUpdated(
-                        new Date()
-                    );
-
+                if (
+                    controller.signal.aborted
+                ) {
+                    return;
                 }
-            )
-            .catch(
-                loadError => {
 
-                    if (
-                        loadError.name !==
-                        "AbortError"
-                    ) {
+                setHotspots(
+                    liveHotspots
+                );
 
-                        setError(
-                            loadError instanceof Error
-                                ? loadError.message
-                                : "Unable to load FIRMS hotspots"
+                setUpdated(
+                    new Date()
+                );
+
+                setLoading(
+                    false
+                );
+
+                try {
+
+                    const storageUrl =
+                        `${API_BASE}/storage/hotspots` +
+                        `?min_lat=6` +
+                        `&max_lat=38` +
+                        `&min_lng=68` +
+                        `&max_lng=98` +
+                        `&limit=500`;
+
+                    const response =
+                        await fetch(
+                            storageUrl,
+                            {
+                                signal:
+                                    controller.signal,
+                            }
                         );
 
+                    if (
+                        !response.ok
+                    ) {
+
+                        console.warn(
+                            "GIS classification enrichment failed:",
+                            response.status
+                        );
+
+                        return;
                     }
 
-                }
-            )
-            .finally(
-                () => {
+                    const payload =
+                        await response.json();
 
-                    setLoading(
-                        false
+                    if (
+                        controller.signal.aborted
+                    ) {
+                        return;
+                    }
+
+                    const rows:
+                        StoredObservation[] =
+                        Array.isArray(
+                            payload.hotspots
+                        )
+                            ? payload.hotspots
+                            : [];
+
+                    const classificationMap =
+                        new Map<
+                            string,
+                            Hotspot["classification"]
+                        >();
+
+                    for (
+                        const row of rows
+                    ) {
+
+                        if (
+                            typeof row.id !==
+                            "string"
+                        ) {
+                            continue;
+                        }
+
+                        const normalized =
+                            storedToHotspot(
+                                row
+                            );
+
+                        if (
+                            !normalized
+                        ) {
+                            continue;
+                        }
+
+                        classificationMap.set(
+                            normalized.id,
+                            normalized.classification ??
+                            null
+                        );
+                    }
+
+                    setHotspots(
+                        current =>
+                            current.map(
+                                hotspot => {
+
+                                    if (
+                                        !classificationMap.has(
+                                            hotspot.id
+                                        )
+                                    ) {
+
+                                        return hotspot;
+                                    }
+
+                                    return {
+                                        ...hotspot,
+
+                                        classification:
+                                            classificationMap.get(
+                                                hotspot.id
+                                            ) ?? null,
+                                    };
+                                }
+                            )
                     );
 
                 }
-            );
+                catch (
+                storageError
+                ) {
 
+                    if (
+                        controller.signal.aborted
+                    ) {
+                        return;
+                    }
+
+                    console.error(
+                        "GIS classification enrichment failed:",
+                        storageError
+                    );
+                }
+
+            }
+            catch (
+            loadError
+            ) {
+
+                if (
+                    controller.signal.aborted
+                ) {
+                    return;
+                }
+
+                setError(
+                    loadError instanceof Error
+                        ? loadError.message
+                        : "Unable to load FIRMS hotspots"
+                );
+
+                setLoading(
+                    false
+                );
+            }
+        }
+
+        void loadData();
 
         return () =>
             controller.abort();
     };
 
 
-    useEffect(
-        load,
-        []
-    );
+    /* =====================================================
+       INITIAL LIVE FIRMS LOAD
+    ====================================================== */
+
+    useEffect(() => {
+
+        const cleanup =
+            load();
+
+        return cleanup;
+
+    }, []);
 
 
     /* =====================================================

@@ -8,6 +8,7 @@ import httpx
 
 from services.database_service import (
     save_firms_observations,
+    save_raw_firms_rows,
 )
 
 from services.risk_service import (
@@ -28,8 +29,7 @@ def optional_float(value):
 
     if (
         value is None
-        or
-        str(value).strip() == ""
+        or str(value).strip() == ""
     ):
         return None
 
@@ -50,7 +50,6 @@ def optional_float(value):
 def confidence(value):
 
     mapping = {
-
         "l": 30,
         "n": 70,
         "h": 95,
@@ -60,18 +59,13 @@ def confidence(value):
         "high": 95,
     }
 
-
     try:
-
-        return float(
-            value
-        )
+        return float(value)
 
     except (
         TypeError,
         ValueError,
     ):
-
         return mapping.get(
             str(value).lower(),
             70,
@@ -93,10 +87,8 @@ async def get_india_hotspots():
 
     if (
         _cache
-        and
-        _cache[0] > time.monotonic()
+        and _cache[0] > time.monotonic()
     ):
-
         return _cache[1]
 
 
@@ -116,7 +108,6 @@ async def get_india_hotspots():
 
 
     if not key:
-
         raise RuntimeError(
             "NASA_FIRMS_API_KEY is not configured"
         )
@@ -138,7 +129,7 @@ async def get_india_hotspots():
             ),
             1,
         ),
-        10,
+        5,
     )
 
 
@@ -184,27 +175,30 @@ async def get_india_hotspots():
     # POINTS FOR NEARBY CALCULATION
     # =====================================================
 
-    points = [
+    points = []
 
-        {
-            "latitude":
-                float(
-                    row[
-                        "latitude"
-                    ]
-                ),
+    for row in rows:
 
-            "longitude":
-                float(
-                    row[
-                        "longitude"
-                    ]
-                ),
-        }
+        try:
 
-        for row in rows
+            points.append(
+                {
+                    "latitude": float(
+                        row["latitude"]
+                    ),
+                    "longitude": float(
+                        row["longitude"]
+                    ),
+                }
+            )
 
-    ]
+        except (
+            KeyError,
+            TypeError,
+            ValueError,
+        ):
+
+            continue
 
 
     result = []
@@ -213,25 +207,39 @@ async def get_india_hotspots():
 
 
     # =====================================================
-    # BUILD HOTSPOTS
+    # BUILD DISPLAY HOTSPOTS
+    # =====================================================
+    #
+    # IMPORTANT:
+    #
+    # Only the first 500 observations are converted into
+    # full FireWatch UI hotspot objects.
+    #
+    # This display limit does NOT limit historical storage.
+    # All raw FIRMS rows are persisted later.
     # =====================================================
 
     for i, row in enumerate(
         rows[:500]
     ):
 
-        lat = float(
-            row[
-                "latitude"
-            ]
-        )
+        try:
 
+            lat = float(
+                row["latitude"]
+            )
 
-        lng = float(
-            row[
-                "longitude"
-            ]
-        )
+            lng = float(
+                row["longitude"]
+            )
+
+        except (
+            KeyError,
+            TypeError,
+            ValueError,
+        ):
+
+            continue
 
 
         # =================================================
@@ -300,11 +308,10 @@ async def get_india_hotspots():
         # EXISTING HEURISTIC RISK
         # =================================================
         #
-        # Risk calculation needs numeric thermal values.
-        # These fallbacks belong only to the existing
-        # heuristic risk calculation.
+        # These fallback values are ONLY for the existing
+        # heuristic FIRMS risk calculation.
         #
-        # They are NOT used as ML feature substitutions.
+        # They are NOT substitutions for ML features.
         # =================================================
 
         risk_brightness = (
@@ -345,7 +352,7 @@ async def get_india_hotspots():
                 "acq_time",
                 "",
             )
-        ).zfill(
+        ).strip().zfill(
             4
         )
 
@@ -362,8 +369,7 @@ async def get_india_hotspots():
             row.get(
                 "satellite"
             )
-            or
-            source
+            or source
         )
 
 
@@ -411,7 +417,7 @@ async def get_india_hotspots():
                 conf,
 
             # =============================================
-            # RAW FIRMS VALUES REQUIRED BY ML V3
+            # RAW FIRMS VALUES REQUIRED BY ML
             # =============================================
 
             "scan":
@@ -463,7 +469,7 @@ async def get_india_hotspots():
 
 
         # =================================================
-        # ORIGINAL RAW NASA FIRMS ROW FOR DATABASE
+        # MATCHING RAW ROW FOR DISPLAY OBSERVATION
         # =================================================
 
         storage_rows.append(
@@ -472,7 +478,12 @@ async def get_india_hotspots():
 
 
     # =====================================================
-    # PERSIST OBSERVATIONS
+    # SAVE DISPLAY OBSERVATIONS
+    # =====================================================
+    #
+    # These observations went through the normal FireWatch
+    # live pipeline and therefore have heuristic risk
+    # information attached.
     # =====================================================
 
     if result:
@@ -481,6 +492,38 @@ async def get_india_hotspots():
             observations=result,
             source_product=source,
             raw_rows=storage_rows,
+        )
+
+
+    # =====================================================
+    # SAVE ALL RAW FIRMS OBSERVATIONS
+    # =====================================================
+    #
+    # CRITICAL FOR TEMPORAL ML FEATURES
+    #
+    # NASA may return more observations than the 500 shown
+    # on the frontend.
+    #
+    # ALL valid raw observations are stored so that the
+    # causal temporal engine has the most complete real
+    # FIRMS history available.
+    #
+    # save_raw_firms_rows() does NOT fabricate:
+    #
+    # - heuristic risk scores
+    # - risk levels
+    # - land classifications
+    # - source classifications
+    #
+    # Existing observations are deduplicated using the
+    # stable FIRMS hotspot ID.
+    # =====================================================
+
+    if rows:
+
+        save_raw_firms_rows(
+            raw_rows=rows,
+            source_product=source,
         )
 
 
