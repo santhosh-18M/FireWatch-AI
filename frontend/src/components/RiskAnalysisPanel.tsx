@@ -693,10 +693,9 @@ export default function RiskAnalysisPanel({
           className="
             fixed
             inset-0
-            z-[40]
-            bg-black/40
+            z-[2000]
+            bg-ink-900/80
             backdrop-blur-sm
-            md:hidden
           "
           onClick={
             onClose
@@ -711,10 +710,11 @@ export default function RiskAnalysisPanel({
           fixed
           right-0
           top-0
-          z-[45]
+          z-[2010]
           h-full
-          w-[420px]
-          max-w-[94vw]
+          w-full
+          max-w-full
+          sm:w-[400px]
           transform
           border-l
           border-white/10
@@ -1010,8 +1010,156 @@ export default function RiskAnalysisPanel({
 
                 {activeTab === "analysis" && (
 
+                  <div className="space-y-3 p-4">
+                    {loading && (
+                      <GlassCard className="p-3 text-xs text-slate-400">
+                        Analysing this FIRMS observation...
+                      </GlassCard>
+                    )}
+
+                    {error && (
+                      <div className="rounded-xl border border-red-500/20 bg-red-500/10 p-3 text-xs text-red-300">
+                        {error}
+                      </div>
+                    )}
+
+                    <GlassCard className="p-3">
+                      <div className="flex items-start gap-3">
+                        <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-white">
+                            {analysis?.city || analysis?.district || hotspot.name || "Thermal hotspot"}
+                          </p>
+                          <p className="mt-1 text-[11px] text-slate-400">
+                            {[analysis?.district, analysis?.state, analysis?.country].filter(Boolean).join(", ") || "Location details unavailable"}
+                          </p>
+                          <p className="mt-1 font-mono text-[10px] text-slate-500">
+                            {hotspot.lat.toFixed(5)}, {hotspot.lng.toFixed(5)}
+                          </p>
+                        </div>
+                      </div>
+                    </GlassCard>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <CompactMetric label="Brightness" value={`${hotspot.brightness.toFixed(1)} K`} />
+                      <CompactMetric label="FRP" value={`${hotspot.frp.toFixed(1)} MW`} />
+                      <CompactMetric label="FIRMS confidence" value={`${hotspot.confidence}%`} />
+                      <CompactMetric label="Nearby detections" value={String(hotspot.nearbyHotspots ?? "—")} />
+                    </div>
+
+                    {analysis?.classification && (
+                      <GlassCard className="p-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="text-[9px] font-semibold uppercase tracking-wider text-slate-500">AI source estimate</p>
+                            <p className="mt-1 text-sm font-bold text-white">{analysis.classification.label}</p>
+                          </div>
+                          <span className="rounded-full bg-cyan-400/10 px-2 py-1 text-xs font-bold text-cyan-300">
+                            {analysis.classification.confidencePercent.toFixed(1)}%
+                          </span>
+                        </div>
+                        <div className="mt-3 grid grid-cols-2 gap-2 text-[10px]">
+                          <CompactLine label="Behaviour" value={analysis.classification.temporalStatus} />
+                          <CompactLine label="History (30 days)" value={`${analysis.persistence.matchingDetections ?? 0} prior`} />
+                        </div>
+                        <p className="mt-3 text-[10px] leading-relaxed text-slate-500">
+                          AI prediction, not a confirmed fire cause.
+                        </p>
+                      </GlassCard>
+                    )}
+
+                    <GlassCard className="p-3">
+                      <p className="text-[9px] font-semibold uppercase tracking-wider text-slate-500">Data checks</p>
+                      <div className="mt-2 space-y-2">
+                        <StatusLine
+                          label="OpenStreetMap context"
+                          value={analysis?.osm.lookupStatus === "unavailable"
+                            ? "Lookup unavailable"
+                            : analysis?.osm.osmFeaturesFound
+                              ? `${analysis.osm.osmFeaturesFound} nearby feature${analysis.osm.osmFeaturesFound === 1 ? "" : "s"}`
+                              : analysis?.osm.nearestFeature
+                                ? `Nearest ${analysis.osm.nearestFeature.replace(/_/g, " ")} · ${analysis.osm.nearestFeatureDistanceKm?.toFixed(1)} km`
+                                : "No nearby mapped feature"}
+                          ok={Boolean(analysis && analysis.osm.lookupStatus !== "unavailable")}
+                        />
+                        <StatusLine
+                          label="Sentinel-2 evidence"
+                          value={satelliteLoading
+                            ? "Checking..."
+                            : satelliteError
+                              ? "Service unavailable"
+                              : satelliteEvidence?.message?.includes("authentication failed")
+                                ? "Credentials need update"
+                              : satelliteEvidence?.available
+                                ? "Usable scene found"
+                                : "No usable scene"}
+                          ok={Boolean(satelliteEvidence?.available)}
+                        />
+                      </div>
+                    </GlassCard>
+
+                    {satelliteEvidence?.available && satelliteEvidence.selectedScene && (
+                      <GlassCard className="overflow-hidden">
+                        <div className="relative aspect-video bg-black/30">
+                          {!satelliteImageLoaded && !satelliteImageError && (
+                            <div className="absolute inset-0 grid place-items-center text-xs text-slate-400">
+                              Loading Sentinel-2 image...
+                            </div>
+                          )}
+                          {!satelliteImageError && (
+                            <img
+                              src={getSatelliteImageUrl(
+                                hotspot,
+                                satelliteEvidence.selectedScene.acquisitionDatetime.slice(0, 10),
+                              )}
+                              alt="Sentinel-2 true-colour view around the selected FIRMS hotspot"
+                              className={`h-full w-full object-cover transition-opacity ${satelliteImageLoaded ? "opacity-100" : "opacity-0"}`}
+                              onLoad={() => setSatelliteImageLoaded(true)}
+                              onError={() => setSatelliteImageError(true)}
+                            />
+                          )}
+                          {satelliteImageError && (
+                            <div className="absolute inset-0 grid place-items-center px-4 text-center text-xs text-amber-300">
+                              Satellite image could not be loaded.
+                            </div>
+                          )}
+                        </div>
+                        <div className="p-3">
+                          <p className="text-xs font-semibold text-white">Sentinel-2 true-colour evidence</p>
+                          <p className="mt-1 text-[10px] text-slate-500">
+                            Acquired {formatSatelliteDate(satelliteEvidence.selectedScene.acquisitionDatetime)} · {satelliteEvidence.selectedScene.cloudCover?.toFixed(1) ?? "—"}% scene cloud
+                          </p>
+                        </div>
+                      </GlassCard>
+                    )}
+
+                    {!satelliteLoading && satelliteEvidence && !satelliteEvidence.available && (
+                      <p className="px-1 text-[10px] leading-relaxed text-slate-500">
+                        {satelliteEvidence.message || "No suitable Sentinel-2 evidence is available for this observation."}
+                      </p>
+                    )}
+
+                    {analysis && (
+                      <GlassCard className="border border-fire-400/15 p-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="text-[9px] font-semibold uppercase tracking-wider text-slate-500">Risk & action</p>
+                            <p className="mt-1 text-sm font-bold text-white">{analysis.riskScore}/100 · {analysis.riskLevel}</p>
+                          </div>
+                          <RiskBadge level={analysis.riskLevel} />
+                        </div>
+                        <p className="mt-2 text-xs leading-relaxed text-slate-300">{analysis.recommendation}</p>
+                      </GlassCard>
+                    )}
+                  </div>
+
+                )}
+
+                {activeTab === "analysis" && hotspot && analysis && (
+
                   <div
                     className="
+                      hidden
                       space-y-5
                       p-5
                     "
@@ -2765,7 +2913,7 @@ export default function RiskAnalysisPanel({
                                           : "border-slate-400/20 bg-white/[0.04] text-slate-300"
                                       }`}
                                   >
-                                    {thermalChange.status.replaceAll("_", " ")}
+                                    {thermalChange.status.replace(/_/g, " ")}
                                   </span>
                                 </div>
 
@@ -2811,7 +2959,7 @@ export default function RiskAnalysisPanel({
                                         label="Baseline reliability"
                                         value={
                                           thermalChange.baselineReliability
-                                            ? thermalChange.baselineReliability.replaceAll("_", " ")
+                                            ? thermalChange.baselineReliability.replace(/_/g, " ")
                                             : "Unavailable"
                                         }
                                       />
@@ -3367,8 +3515,56 @@ export default function RiskAnalysisPanel({
 
                 {activeTab === "details" && (
 
+                  <div className="space-y-3 p-4">
+                    <GlassCard className="p-3">
+                      <p className="text-[9px] font-semibold uppercase tracking-wider text-slate-500">Observation</p>
+                      <div className="mt-2 space-y-2">
+                        <InfoRow label="Acquired (UTC)" value={formatDateTime(hotspot.acquiredAt)} />
+                        <InfoRow label="Brightness / FRP" value={`${hotspot.brightness.toFixed(1)} K · ${hotspot.frp.toFixed(1)} MW`} />
+                        <InfoRow label="Confidence" value={`${hotspot.confidence}%`} />
+                      </div>
+                    </GlassCard>
+
+                    {analysis && (
+                      <>
+                        <GlassCard className="p-3">
+                          <p className="text-[9px] font-semibold uppercase tracking-wider text-slate-500">Location & context</p>
+                          <p className="mt-2 text-xs leading-relaxed text-slate-300">
+                            {analysis.location.displayName || "Detailed address unavailable"}
+                          </p>
+                          <div className="mt-3 space-y-2">
+                            <InfoRow label="Land context" value={analysis.landType || "Not identified"} />
+                            <InfoRow
+                              label="Nearest OSM feature"
+                              value={analysis.osm.nearestFeatureName || analysis.osm.nearestFeature || "None mapped nearby"}
+                            />
+                            <InfoRow label="OSM lookup" value={analysis.osm.lookupStatus || "available"} />
+                          </div>
+                        </GlassCard>
+
+                        <GlassCard className="p-3">
+                          <p className="text-[9px] font-semibold uppercase tracking-wider text-slate-500">Persistence</p>
+                          <div className="mt-2 space-y-2">
+                            <InfoRow label="Prior matches (30 days)" value={String(analysis.persistence.matchingDetections ?? 0)} />
+                            <InfoRow label="Search radius" value={`${analysis.persistence.matchRadiusKm ?? 1} km`} />
+                            <InfoRow label="Status" value={analysis.persistence.summary.status || "Unknown"} />
+                          </div>
+                        </GlassCard>
+                      </>
+                    )}
+
+                    <p className="px-1 text-[10px] leading-relaxed text-slate-500">
+                      Source: NASA FIRMS near-real-time thermal observations. AI and risk results are decision support, not official incident confirmation.
+                    </p>
+                  </div>
+
+                )}
+
+                {activeTab === "details" && hotspot && analysis && (
+
                   <div
                     className="
+                      hidden
                       space-y-4
                       p-5
                     "
@@ -4987,5 +5183,32 @@ function formatNdvi(
 
 
   return value.toFixed(3);
+}
+
+function CompactMetric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl border border-white/5 bg-white/[0.03] p-3">
+      <p className="text-[9px] uppercase tracking-wide text-slate-500">{label}</p>
+      <p className="mt-1 text-sm font-bold text-white">{value}</p>
+    </div>
+  );
+}
+
+function CompactLine({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <p className="text-slate-500">{label}</p>
+      <p className="mt-0.5 font-semibold text-slate-200">{value}</p>
+    </div>
+  );
+}
+
+function StatusLine({ label, value, ok }: { label: string; value: string; ok: boolean }) {
+  return (
+    <div className="flex items-center justify-between gap-3 text-[11px]">
+      <span className="text-slate-400">{label}</span>
+      <span className={ok ? "text-emerald-300" : "text-amber-300"}>{value}</span>
+    </div>
+  );
 }
 

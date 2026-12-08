@@ -2,7 +2,7 @@
 
 **AI-Based Detection and Classification of Industrial Fires and Persistent Thermal Sources Using NASA FIRMS, OpenStreetMap & Satellite Data**
 
-FireWatch AI is a GIS-based fire intelligence platform developed for **Smart India Hackathon (SIH)**. It combines real NASA FIRMS thermal anomaly observations, OpenStreetMap contextual information, historical persistence analysis, Sentinel-2 satellite evidence, and an XGBoost classification model to help distinguish between natural/vegetation fires, industrial fire candidates, persistent industrial thermal sources, and uncertain thermal anomalies.
+FireWatch AI is a GIS-based fire intelligence platform developed for **Smart India Hackathon (SIH)**. It combines real NASA FIRMS thermal-anomaly observations, OpenStreetMap contextual information, historical persistence analysis, Sentinel-2 satellite evidence, and a frozen CatBoost source classifier to distinguish between industrial-fire candidates, natural/vegetation-fire candidates, and uncertain thermal anomalies.
 
 > **Important:** NASA FIRMS observations represent detected thermal anomalies and are not automatically confirmed fires. FireWatch therefore treats industrial classifications as **candidates requiring contextual or satellite verification**.
 
@@ -68,24 +68,19 @@ It is an operational prioritization mechanism and should not be interpreted as a
 
 ### 3. AI Thermal-Source Classification
 
-FireWatch uses an **XGBoost V3 Precision Deployment Model** to classify thermal observations into four contextual classes:
+The primary live workflow uses the frozen **CatBoost `source_classifier_v1_final` model** to classify thermal observations into three contextual classes:
 
 - `Industrial Fire Candidate`
 - `Natural / Vegetation Fire`
-- `Persistent Industrial Thermal Source`
 - `Other / Uncertain`
 
-The deployed model uses 15 live-reproducible features from:
+The deployed model uses 26 features from:
 
 - NASA FIRMS thermal measurements
 - Historical persistence
 - OpenStreetMap contextual information
 
-The model was trained using NASA FIRMS observations from **2022–2024** and evaluated using a temporally held-out **2025** dataset.
-
-Evaluation against contextual weak labels:
-
-**Macro F1-score: 0.7857**
+The repository also contains a legacy XGBoost model for compatibility. It is not the primary model shown by the current investigation dashboard. Model outputs are contextual candidates derived from weak labels, not confirmed fire causes.
 
 Industrial-fire outputs are deliberately presented as **Industrial Fire Candidates**, not confirmed industrial fires.
 
@@ -106,7 +101,7 @@ Historical Persistence Analysis
 OpenStreetMap Context
             │
             ▼
-     XGBoost V3 Model
+     CatBoost Source Classifier
             │
             ▼
  Contextual Classification
@@ -260,7 +255,7 @@ Provides access to stored historical observations and repeated thermal-location 
                OpenStreetMap Context
                         │
                         ▼
-                 XGBoost V3 Model
+             CatBoost Source Classifier
                         │
                         ▼
                 AI Classification
@@ -297,7 +292,8 @@ Provides access to stored historical observations and repeated thermal-location 
 - Uvicorn
 - Pandas / NumPy
 - Scikit-learn
-- XGBoost
+- CatBoost (primary source classifier)
+- Legacy XGBoost compatibility model
 - SQLite / RTree
 
 ## Data & External Services
@@ -309,7 +305,7 @@ Provides access to stored historical observations and repeated thermal-location 
 
 ## Machine Learning
 
-- XGBoost
+- CatBoost with calibrated class probabilities
 - Historical persistence features
 - OSM contextual features
 - Temporally separated training/evaluation data
@@ -327,7 +323,8 @@ FireWatch-AI/
 │   ├── .env.example
 │   │
 │   ├── models/
-│   │   └── classification_model/
+│   │   ├── source_classifier_v1_final/
+│   │   └── classification_model/  # legacy compatibility
 │   │       ├── firewatch_xgb_v3_precision.joblib
 │   │       ├── feature_columns_v3_precision.json
 │   │       └── label_classes_v3_precision.json
@@ -779,7 +776,7 @@ Historical Persistence
      ↓
 OSM Context Analysis
      ↓
-XGBoost Classification
+CatBoost Source Classification
      ↓
 Satellite Evidence
      ↓

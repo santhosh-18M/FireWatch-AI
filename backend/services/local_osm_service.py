@@ -23,15 +23,29 @@ SEARCH_RADIUS_KM = 1.5
 EARTH_RADIUS_KM = 6371.0088
 
 
-DEFAULT_OSM_FILE = Path(
-    r"D:\FireWatch_ML\data\processed\osm_context_features.parquet"
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+
+DEFAULT_INDUSTRIAL_FILE = (
+    BACKEND_ROOT / "data" / "ml_context"
+    / "osm_industrial_features.parquet"
 )
 
+DEFAULT_NATURAL_FILE = (
+    BACKEND_ROOT / "data" / "ml_context"
+    / "osm_vegetation_features.parquet"
+)
 
-OSM_FILE = Path(
+INDUSTRIAL_FILE = Path(
     os.getenv(
-        "FIREWATCH_LOCAL_OSM_FILE",
-        str(DEFAULT_OSM_FILE),
+        "FIREWATCH_LOCAL_OSM_INDUSTRIAL_FILE",
+        str(DEFAULT_INDUSTRIAL_FILE),
+    )
+)
+
+NATURAL_FILE = Path(
+    os.getenv(
+        "FIREWATCH_LOCAL_OSM_NATURAL_FILE",
+        str(DEFAULT_NATURAL_FILE),
     )
 )
 
@@ -130,16 +144,23 @@ def _load_local_osm() -> None:
 
 
     logger.info(
-        "Loading local FireWatch OSM context from %s",
-        OSM_FILE,
+        "Loading bundled FireWatch OSM context from %s and %s",
+        INDUSTRIAL_FILE,
+        NATURAL_FILE,
     )
 
 
-    if not OSM_FILE.exists():
+    missing_files = [
+        str(path)
+        for path in (INDUSTRIAL_FILE, NATURAL_FILE)
+        if not path.exists()
+    ]
+
+    if missing_files:
 
         _load_error = (
-            f"Local OSM context file not found: "
-            f"{OSM_FILE}"
+            "Local OSM context file(s) not found: "
+            + ", ".join(missing_files)
         )
 
         logger.error(
@@ -158,17 +179,29 @@ def _load_local_osm() -> None:
             "osm_id",
             "latitude",
             "longitude",
-            "context_class",
-            "feature_type",
+            "context_category",
             "name",
         ]
 
-
-        df = pd.read_parquet(
-            OSM_FILE,
+        industrial = pd.read_parquet(
+            INDUSTRIAL_FILE,
             columns=columns,
         )
 
+        natural = pd.read_parquet(
+            NATURAL_FILE,
+            columns=columns,
+        )
+
+        industrial["context_class"] = "industrial"
+        natural["context_class"] = "natural"
+
+        df = pd.concat(
+            [industrial, natural],
+            ignore_index=True,
+        )
+
+        df["feature_type"] = df["context_category"]
 
         # =================================================
         # CLEAN COORDINATES
@@ -506,8 +539,8 @@ def get_local_osm_status() -> dict[str, Any]:
             ),
 
         "source":
-            str(
-                OSM_FILE
+            (
+                f"{INDUSTRIAL_FILE}; {NATURAL_FILE}"
             ),
 
         "searchRadiusKm":

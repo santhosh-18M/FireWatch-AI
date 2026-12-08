@@ -10,11 +10,13 @@ import {
 } from "react-router-dom";
 
 import {
-    AlertTriangle,
     Archive,
+    Clock3,
+    Factory,
     Flame,
+    HelpCircle,
     RefreshCw,
-    TrendingUp,
+    Trees,
 } from "lucide-react";
 
 import LiveMap from "@/components/LiveMap";
@@ -734,7 +736,7 @@ export default function LiveMapPage() {
                         `&max_lat=38` +
                         `&min_lng=68` +
                         `&max_lng=98` +
-                        `&limit=500`;
+                        `&limit=5000`;
 
                     const response =
                         await fetch(
@@ -888,10 +890,29 @@ export default function LiveMapPage() {
 
     useEffect(() => {
 
-        const cleanup =
+        let cleanup =
             load();
 
-        return cleanup;
+        const refreshInterval =
+            window.setInterval(
+                () => {
+
+                    cleanup();
+                    cleanup = load();
+
+                },
+                60_000
+            );
+
+        return () => {
+
+            window.clearInterval(
+                refreshInterval
+            );
+
+            cleanup();
+
+        };
 
     }, []);
 
@@ -1582,10 +1603,9 @@ export default function LiveMapPage() {
 
     };
 
-
     /* =====================================================
-       LIVE FEED STATS
-    ====================================================== */
+   LIVE FEED STATS
+====================================================== */
 
     const stats =
         useMemo(
@@ -1608,45 +1628,81 @@ export default function LiveMapPage() {
                         : hotspots;
 
 
+                let industrial = 0;
+                let natural = 0;
+                let other = 0;
+                let pending = 0;
+
+
+                for (const hotspot of liveHotspots) {
+
+                    const sourceClass =
+                        hotspot.classification
+                            ?.sourceClass;
+
+                    const classificationStatus =
+                        hotspot.classification
+                            ?.classificationStatus;
+
+
+                    if (
+                        classificationStatus !==
+                        "success"
+                    ) {
+
+                        pending += 1;
+                        continue;
+
+                    }
+
+
+                    if (
+                        sourceClass ===
+                        "industrial_fire_candidate"
+                    ) {
+
+                        industrial += 1;
+
+                    }
+
+                    else if (
+                        sourceClass ===
+                        "natural_vegetation_fire"
+                    ) {
+
+                        natural += 1;
+
+                    }
+
+                    else {
+
+                        /*
+                         * Only a successful model result with
+                         * the explicit other_uncertain source
+                         * class is counted here. Pending,
+                         * failed and unavailable results are
+                         * shown separately.
+                         */
+
+                        other += 1;
+
+                    }
+
+                }
+
+
                 return {
 
                     total:
                         liveHotspots.length,
 
+                    industrial,
 
-                    extreme:
-                        liveHotspots.filter(
-                            hotspot =>
-                                hotspot.riskLevel ===
-                                "Extreme"
-                        ).length,
+                    natural,
 
+                    other,
 
-                    high:
-                        liveHotspots.filter(
-                            hotspot =>
-                                hotspot.riskLevel ===
-                                "High"
-                        ).length,
-
-
-                    average:
-                        liveHotspots.length
-
-                            ? Math.round(
-                                liveHotspots.reduce(
-                                    (
-                                        sum,
-                                        hotspot
-                                    ) =>
-                                        sum +
-                                        hotspot.riskScore,
-                                    0
-                                ) /
-                                liveHotspots.length
-                            )
-
-                            : 0,
+                    pending,
 
                 };
 
@@ -1661,31 +1717,36 @@ export default function LiveMapPage() {
     const cards = [
 
         [
-            "Thermal hotspots",
+            "Total Hotspots",
             stats.total,
             Flame,
         ],
 
         [
-            "Extreme risk",
-            stats.extreme,
-            AlertTriangle,
+            "Industrial Fire",
+            stats.industrial,
+            Factory,
         ],
 
         [
-            "High risk",
-            stats.high,
-            TrendingUp,
+            "Natural Vegetation Fire",
+            stats.natural,
+            Trees,
         ],
 
         [
-            "Average risk score",
-            stats.average,
-            RefreshCw,
+            "Other / Uncertain",
+            stats.other,
+            HelpCircle,
+        ],
+
+        [
+            "Pending Classification",
+            stats.pending,
+            Clock3,
         ],
 
     ] as const;
-
 
     /* =====================================================
        UI
@@ -1708,13 +1769,19 @@ export default function LiveMapPage() {
             ============================================== */}
 
             <div
-                className="
-                    grid
-                    grid-cols-2
-                    gap-3
-                    p-4
-                    lg:grid-cols-4
-                "
+                className={`
+        grid
+        grid-cols-2
+        gap-3
+        p-4
+        transition-all
+        duration-300
+
+        ${analysisOpen
+                        ? "lg:grid-cols-2"
+                        : "lg:grid-cols-5"
+                    }
+    `}
             >
 
                 {cards.map(
@@ -1931,8 +1998,8 @@ export default function LiveMapPage() {
                 <div
                     className="
                         relative
-                        min-h-[500px]
-                        flex-[3]
+                        min-h-[420px]
+                        flex-[4]
                         overflow-hidden
                         rounded-2xl
                         border
@@ -2005,13 +2072,14 @@ export default function LiveMapPage() {
                 <aside
                     className="
                         hidden
-                        flex-[1.1]
+                        w-[300px]
+                        shrink-0
                         overflow-y-auto
                         rounded-2xl
                         border
                         border-slate-200
                         bg-ink-800/80
-                        p-5
+                        p-4
                         shadow-sm
                         dark:border-white/10
                         dark:shadow-none

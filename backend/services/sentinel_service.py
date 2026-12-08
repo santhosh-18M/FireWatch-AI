@@ -1135,7 +1135,13 @@ async def get_satellite_evidence(
             )
 
 
-        except httpx.HTTPError:
+        except httpx.HTTPStatusError as exc:
+
+            status = (
+                "authentication_failed"
+                if exc.response.status_code in {401, 403}
+                else "statistics_request_failed"
+            )
 
             tested_scenes.append(
                 {
@@ -1146,10 +1152,22 @@ async def get_satellite_evidence(
                         scene_date,
 
                     "status":
-                        "statistics_request_failed",
+                        status,
                 }
             )
 
+
+            continue
+
+        except httpx.HTTPError:
+
+            tested_scenes.append(
+                {
+                    "id": scene["id"],
+                    "date": scene_date,
+                    "status": "statistics_request_failed",
+                }
+            )
 
             continue
 
@@ -1215,6 +1233,11 @@ async def get_satellite_evidence(
         or not selected_stats
     ):
 
+        authentication_failed = bool(tested_scenes) and all(
+            item.get("status") == "authentication_failed"
+            for item in tested_scenes
+        )
+
         return {
 
             "available":
@@ -1244,9 +1267,15 @@ async def get_satellite_evidence(
 
 
             "message":
-                "Sentinel-2 scenes were found, "
-                "but no candidate had enough usable "
-                "pixels around the hotspot.",
+                (
+                    "Sentinel-2 scenes were found, but Copernicus "
+                    "processing authentication failed. Update "
+                    "COPERNICUS_CLIENT_ID and COPERNICUS_CLIENT_SECRET."
+                    if authentication_failed
+                    else
+                    "Sentinel-2 scenes were found, but no candidate "
+                    "had enough usable pixels around the hotspot."
+                ),
         }
 
 

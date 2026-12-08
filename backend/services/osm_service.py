@@ -10,6 +10,8 @@ from typing import Any
 
 import httpx
 
+from services.local_osm_service import get_local_osm_context
+
 
 logger = logging.getLogger(__name__)
 
@@ -1672,21 +1674,87 @@ async def get_osm_context(
             # lookupStatus before using these values.
             # =================================================
 
-            context = empty_context()
-
-
-            context[
-                "lookupStatus"
-            ] = "unavailable"
-
-
-            context[
-                "lookupMessage"
-            ] = str(
-                exc
+            local = get_local_osm_context(
+                lat,
+                lng,
             )
 
+            if local.get("available"):
+                context = empty_context()
 
+                industrial = local.get(
+                    "nearestIndustrialFeature"
+                ) or {}
+                natural = local.get(
+                    "nearestNaturalFeature"
+                ) or {}
+
+                industrial_distance = local.get(
+                    "nearestIndustrialKm"
+                )
+                natural_distance = local.get(
+                    "nearestNaturalKm"
+                )
+
+                industrial_near = bool(
+                    local.get("industrialWithin1_5Km")
+                )
+                natural_near = bool(
+                    local.get("naturalWithin1_5Km")
+                )
+
+                context["nearestIndustrialKm"] = industrial_distance
+                context["nearestNaturalKm"] = natural_distance
+                context["industrialWithin1_5Km"] = industrial_near
+                context["naturalWithin1_5Km"] = natural_near
+
+                candidates = []
+                if industrial_distance is not None:
+                    candidates.append((
+                        float(industrial_distance),
+                        "Industrial",
+                        industrial,
+                    ))
+                if natural_distance is not None:
+                    candidates.append((
+                        float(natural_distance),
+                        "Natural / Vegetation",
+                        natural,
+                    ))
+
+                if candidates:
+                    distance, land_type, feature = min(
+                        candidates,
+                        key=lambda item: item[0],
+                    )
+                    context["nearestFeature"] = feature.get(
+                        "featureType"
+                    )
+                    context["nearestFeatureName"] = feature.get(
+                        "name"
+                    )
+                    context["nearestFeatureDistanceKm"] = distance
+
+                    if distance <= SEARCH_RADIUS_METERS / 1000.0:
+                        context["landType"] = land_type
+
+                context["osmFeaturesFound"] = sum((
+                    int(industrial_near),
+                    int(natural_near),
+                ))
+                context["lookupStatus"] = "local_snapshot"
+                context["lookupMessage"] = (
+                    "Live Overpass was unavailable; context came "
+                    "from the bundled verified OSM snapshot."
+                )
+                return context
+
+            context = empty_context()
+            context["lookupStatus"] = "unavailable"
+            context["lookupMessage"] = (
+                f"{exc}; local OSM fallback unavailable: "
+                f"{local.get('lookupMessage')}"
+            )
             return context
 
 

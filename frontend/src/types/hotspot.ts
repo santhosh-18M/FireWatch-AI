@@ -89,17 +89,6 @@ export interface StoredGISClassification {
 
 
 /* ========================================================
-   RISK
-======================================================== */
-
-export type RiskLevel =
-    | "Low"
-    | "Moderate"
-    | "High"
-    | "Extreme";
-
-
-/* ========================================================
    HOTSPOT
 ======================================================== */
 
@@ -715,9 +704,23 @@ export interface FireAlert {
 
     createdAt?: string;
 
-    brightness?: number;
+    brightness: number;
 
-    frp?: number;
+    frp: number;
 
     confidence?: number;
+
+    severity: RiskLevel;
+
+    message: string;
+
+    timestamp: string;
+
+    nearbyHotspots: number;
+
+    recommendation: string;
+
+    riskMethod?: string;
+
+    riskExplanation?: string[];
 }
