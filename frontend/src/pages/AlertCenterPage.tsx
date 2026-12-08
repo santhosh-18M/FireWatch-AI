@@ -6,6 +6,7 @@ import {
 
 import {
   AlertTriangle,
+  ArrowRight,
   Bell,
   Clock,
   Filter,
@@ -13,6 +14,10 @@ import {
   MapPin,
   RefreshCw,
 } from "lucide-react";
+
+import {
+  useNavigate,
+} from "react-router-dom";
 
 import GlassCard from "@/components/GlassCard";
 
@@ -79,6 +84,8 @@ const severityIcon: Record<
 
 
 export default function AlertCenterPage() {
+
+  const navigate = useNavigate();
 
   const [
     alerts,
@@ -228,6 +235,18 @@ export default function AlertCenterPage() {
         filter,
       ]
     );
+
+
+  function openAlertOnMap(
+    alert: FireAlert,
+  ) {
+
+    navigate(
+      `/?lat=${alert.lat}&lng=${alert.lng}&hotspot=${encodeURIComponent(
+        alert.hotspotId || alert.id
+      )}`
+    );
+  }
 
 
   return (
@@ -584,6 +603,16 @@ export default function AlertCenterPage() {
                     animationDelay:
                       `${index * 40}ms`,
                   }}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Open ${alert.title} at ${alert.location} on the live map`}
+                  onClick={() => openAlertOnMap(alert)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      openAlertOnMap(alert);
+                    }
+                  }}
                 >
 
                   <div className="flex items-start gap-4">
@@ -780,6 +809,31 @@ export default function AlertCenterPage() {
                         </div>
 
                       )}
+
+
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-white/5 pt-3">
+
+                        <p className="text-[10px] text-slate-500">
+                          Open the live map at this exact FIRMS observation.
+                        </p>
+
+
+                        <button
+                          type="button"
+                          onClick={() => openAlertOnMap(alert)}
+                          className="flex items-center gap-2 rounded-lg bg-cyan-400/10 px-3 py-2 text-xs font-semibold text-cyan-300 transition hover:bg-cyan-400/20 focus:outline-none focus:ring-2 focus:ring-cyan-400/40"
+                          aria-label={`View alert at ${alert.location} on live map`}
+                        >
+
+                          <MapPin className="h-3.5 w-3.5" />
+
+                          View on live map
+
+                          <ArrowRight className="h-3.5 w-3.5" />
+
+                        </button>
+
+                      </div>
 
                     </div>
 

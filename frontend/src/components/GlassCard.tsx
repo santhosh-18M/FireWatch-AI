@@ -1,16 +1,14 @@
-import type { ReactNode } from 'react';
+import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 
-interface GlassCardProps {
+interface GlassCardProps extends Omit<ComponentPropsWithoutRef<'div'>, 'children'> {
   children: ReactNode;
-  className?: string;
   hover?: boolean;
-  style?: React.CSSProperties;
 }
 
-export default function GlassCard({ children, className = '', hover = false, style }: GlassCardProps) {
+export default function GlassCard({ children, className = '', hover = false, ...props }: GlassCardProps) {
   return (
     <div
-      style={style}
+      {...props}
       className={`glass-card rounded-2xl ${hover ? 'glass-card-hover' : ''} ${className}`}
     >
       {children}

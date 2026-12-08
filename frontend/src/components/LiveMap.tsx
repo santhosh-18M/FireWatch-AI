@@ -1043,11 +1043,15 @@ export default function LiveMap({
                                 }}
                             >
 
-                                <Popup>
+                                <Popup
+                                    maxWidth={270}
+                                    minWidth={220}
+                                >
 
                                     <div
                                         className="
-                                            min-w-[250px]
+                                            firewatch-map-popup
+                                            min-w-[220px]
                                             p-2
                                             text-xs
                                         "
@@ -1422,6 +1426,7 @@ export default function LiveMap({
 
                                                             <div
                                                                 className="
+                                                                hidden
                                                                 mt-3
                                                                 space-y-1
                                                                 text-[10px]
@@ -1471,6 +1476,7 @@ export default function LiveMap({
 
                                                     <div
                                                         className="
+                                                            hidden
                                                             mt-3
                                                             grid
                                                             grid-cols-2
@@ -1554,6 +1560,7 @@ export default function LiveMap({
 
                                                             <div
                                                                 className="
+                                                                hidden
                                                                 mt-2
                                                                 text-[9px]
                                                                 text-slate-400
@@ -1626,7 +1633,7 @@ export default function LiveMap({
                                                     rounded-md
                                                     bg-orange-500/10
                                                     p-2
-                                                    text-sm
+                                                    text-xs
                                                     leading-relaxed
                                                     text-slate-700
                                                     dark:text-slate-300

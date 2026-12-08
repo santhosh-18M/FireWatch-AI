@@ -694,8 +694,8 @@ export default function RiskAnalysisPanel({
             fixed
             inset-0
             z-[2000]
-            bg-ink-900/80
-            backdrop-blur-sm
+            bg-ink-900/35
+            sm:hidden
           "
           onClick={
             onClose
@@ -714,12 +714,13 @@ export default function RiskAnalysisPanel({
           h-full
           w-full
           max-w-full
-          sm:w-[400px]
+          sm:w-[430px]
+          xl:w-[460px]
           transform
           border-l
           border-white/10
-          bg-ink-800/95
-          backdrop-blur-2xl
+          bg-ink-800
+          shadow-2xl
           transition-transform
           duration-300
 

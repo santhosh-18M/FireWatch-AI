@@ -11,7 +11,6 @@ import {
 
 import {
     Archive,
-    Clock3,
     Factory,
     Flame,
     HelpCircle,
@@ -1740,12 +1739,6 @@ export default function LiveMapPage() {
             HelpCircle,
         ],
 
-        [
-            "Pending Classification",
-            stats.pending,
-            Clock3,
-        ],
-
     ] as const;
 
     /* =====================================================
@@ -1758,7 +1751,7 @@ export default function LiveMapPage() {
             className="
                 flex
                 h-full
-                min-h-[700px]
+                min-h-[560px]
                 flex-col
                 overflow-hidden
             "
@@ -1779,7 +1772,7 @@ export default function LiveMapPage() {
 
         ${analysisOpen
                         ? "lg:grid-cols-2"
-                        : "lg:grid-cols-5"
+                        : "lg:grid-cols-4"
                     }
     `}
             >
@@ -2075,6 +2068,7 @@ export default function LiveMapPage() {
                         w-[300px]
                         shrink-0
                         overflow-y-auto
+                        overscroll-contain
                         rounded-2xl
                         border
                         border-slate-200

@@ -678,7 +678,23 @@ html.dark .leaflet-popup-content-wrapper {
     0 !important;
 
   width:
-    300px !important;
+    min(270px, calc(100vw - 48px)) !important;
+}
+
+
+.firewatch-map-popup {
+
+  max-height:
+    min(380px, 52vh);
+
+  overflow-y:
+    auto;
+
+  overscroll-behavior:
+    contain;
+
+  scrollbar-width:
+    thin;
 }
 
 

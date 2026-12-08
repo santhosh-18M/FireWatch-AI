@@ -9,6 +9,7 @@ import {
 
 import {
     Activity,
+    ArrowRight,
     CalendarDays,
     Clock3,
     Database,
@@ -1238,37 +1239,51 @@ export default function GISHistoryPage() {
                     className="
                         flex
                         items-center
+                        flex-wrap
                         gap-2
-                        rounded-xl
-                        border
-                        border-emerald-400/10
-                        bg-emerald-400/[0.035]
-                        px-3
-                        py-2
                     "
                 >
 
-                    <span
-                        className="
-                            h-2
-                            w-2
-                            rounded-full
-                            bg-emerald-400
-                        "
-                    />
-
-
-                    <span
-                        className="
-                            text-[10px]
-                            font-medium
-                            text-emerald-300
-                        "
+                    <button
+                        type="button"
+                        onClick={() => navigate("/")}
+                        className="flex items-center gap-2 rounded-xl border border-cyan-400/10 bg-cyan-400/[0.04] px-3 py-2 text-[10px] font-medium text-cyan-300 transition hover:bg-cyan-400/[0.1]"
                     >
 
-                        Persistent GIS Database Active
+                        <MapPin className="h-3.5 w-3.5" />
 
-                    </span>
+                        Open live map
+
+                        <ArrowRight className="h-3.5 w-3.5" />
+
+                    </button>
+
+
+                    <div className="flex items-center gap-2 rounded-xl border border-emerald-400/10 bg-emerald-400/[0.035] px-3 py-2">
+
+                        <span
+                            className="
+                                h-2
+                                w-2
+                                rounded-full
+                                bg-emerald-400
+                            "
+                        />
+
+
+                        <span
+                            className="
+                                text-[10px]
+                                font-medium
+                                text-emerald-300
+                            "
+                        >
+
+                            Persistent GIS Database Active
+
+                        </span>
+
+                    </div>
 
                 </div>
 
